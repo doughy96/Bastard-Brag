@@ -394,7 +394,7 @@ const TARGETS=[6,8,10,12,13,14,15,16];
 const baseTarget=st=>(isVoy(st.board)?12:10)+(st.chiefs?(isVoy(st.board)?2:3):0);
 function reduce(g,a){
   const pid=a.pid;
-  if(a.type==='create')return{v:1,code:a.code,host:pid,phase:'lobby',players:[],settings:{target:10,board:'starter'},log:[],seq:0,games:0};
+  if(a.type==='create')return{v:1,code:a.code,host:pid,phase:'lobby',players:[],settings:{target:12,board:'voyages'},log:[],seq:0,games:0};
   if(!g)return null;
   useMap(g.map);
   g=clone(g);g.gain=null;g.stole=null;g.fresh=null;g.traded=null;
@@ -403,12 +403,13 @@ function reduce(g,a){
     case'join':{if(g.phase!=='lobby'||g.players.some(p=>p.pid===pid)||g.players.length>=5)return null;const used=g.players.map(p=>p.color);g.players.push({pid,name:a.name||pid,color:COLORS.find(c=>!used.includes(c))});return g}
     case'remove':{if(g.phase!=='lobby')return null;if(pid!==g.host&&a.target!==pid)return null;g.players=g.players.filter(p=>p.pid!==a.target);return g}
     case'settings':{if(pid!==g.host||g.phase!=='lobby')return null;const t=+a.target;if(TARGETS.includes(t))g.settings.target=t;
-      let re=false;if(['starter','random',...VMAPS].includes(a.board)){g.settings.board=a.board;re=true}if(a.chiefs!=null){g.settings.chiefs=!!a.chiefs;re=true}
+      let re=false;if(VMAPS.includes(a.board)){g.settings.board=a.board;re=true}if(a.chiefs!=null){g.settings.chiefs=!!a.chiefs;re=true}
       if(re)g.settings.target=baseTarget(g.settings);return g}
     case'color':{if(g.phase!=='lobby')return null;const p=g.players.find(p=>p.pid===pid);if(!p||!COLORS.includes(a.color)||g.players.some(q=>q.color===a.color))return null;p.color=a.color;return g}
     case'start':{
       if(pid!==g.host||g.phase!=='lobby'||g.players.length<2)return null;
       useMap('classic');
+      if(!isVoy(g.settings.board)){g.settings.board='voyages';g.settings.target=baseTarget(g.settings)}
       Object.assign(g,{phase:'setup',order:shuf(g.players.map(p=>p.pid)),hexes:makeBoard(),huts:{},bridges:{},hands:{},totems:{},played:{},deck:DECK(),longest:null,lord:null,lens:{},offer:null,dice:null,rolls:0,free:0,turn:0,turnNo:0,step:null,winner:null,log:[],usedTotem:false,bids:[]});
       g.storm=g.hexes.findIndex(h=>h.res==='volcano');
       const dt=shuf(DOCK_TYPES.slice());g.docks=DOCK_EDGES.map((e,i)=>({e,t:dt[i]}));
@@ -1027,10 +1028,10 @@ const ui={seeAll:true,gold:{},moveFrom:null,routeKind:'bridge',mode:null,give:{}
 const resChip=(r,n)=>`<span title="${RN[r]}">${RI[r]}${n>1?'<sub>×'+n+'</sub>':''}</span>`;
 const costHtml=c=>Object.entries(c).map(([r,n])=>RI[r].repeat(n)).join('');
 const rules=`<details><summary>How to play</summary><ul>
-<li>The islands are 19 hex tiles. Each makes a resource: Jungle 🪵 timber, Cliffs 🪨 stone, Lagoon 🐟 fish, Orchard 🥭 fruit, Beach 🐚 shells. The Volcano makes nothing.</li>
+<li>Every game starts on a home island, with more islands out across the sea. Each land tile makes a resource: Jungle 🪵 timber, Cliffs 🪨 stone, Lagoon 🐟 fish, Orchard 🥭 fruit, Beach 🐚 shells. The Volcano makes nothing.</li>
 <li>Voyages maps: Archipelago (three islets), Fog isles (the far waters are hidden: whoever reaches a fogged tile with a bridge or canoe reveals it and takes 1 of its resource) and Far shore (one big island and two small ones). New islands have their own harbours.</li>
 <li>Voyages (lobby option, play to 12): a home island and three islets across open sea. Canoes 🛶 (${costHtml(COST.ship)}) are sea routes: they must join your hut or another canoe, and they count toward the Longest causeway (a run can switch between bridges and canoes only at your own hut). Once per turn you can move a canoe at the open end of your sea route. Your first hut on each new islet is worth +2. Treasure coves 💰 pay any resource you pick. On a 7 you can send the storm to land or the raider 🏴‍☠️ to sea: canoes can't be built or moved next to the raider, and it pinches from a canoe owner beside it.</li>
-<li>Starter island (the default): the same balanced board every time, and everyone starts with 2 huts and 2 bridges already placed, plus the resources around their second hut. Random island: a fresh board, and everyone places a hut and a bridge, then again in reverse order; your second hut gives you one of each resource around it.</li>
+
 <li>On your go, roll two dice. Every tile with that number pays out to the huts on its corners (1 card) and lodges (2 cards).</li>
 <li>Build: bridge ${costHtml(COST.bridge)}, hut ${costHtml(COST.hut)} (1 point, two corners away from any other hut, on your bridge), lodge ${costHtml(COST.lodge)} (upgrade a hut, 2 points), totem ${costHtml(COST.totem)}.</li>
 <li>Roll a 7 and a storm hits: anyone holding more than 7 cards loses half, then the roller moves the storm ⛈️ onto a tile (it stops producing) and pinches a card from someone living there.</li>
@@ -1304,7 +1305,7 @@ function lobby(s){
   ${host&&s.players.some(p=>p.pid===me.pid)?'<button class="ghost" id="sitOut">👀 Sit out and watch the bots</button>':''}
   ${host&&!s.players.some(p=>p.pid===me.pid)?'<p class="small dim">You\'re sitting out and will watch. With only computer players you can see every hand and change the bot speed.</p>':''}
   ${s.players.some(p=>p.pid===me.pid)?`<div class="row">${COLORS.map(c=>`<button class="sm" data-color="${c}" style="background:${c};flex:0 0 40px;min-height:36px" ${s.players.some(p=>p.color===c)?'disabled':''} aria-label="Pick colour"></button>`).join('')}</div>`:`<button ${host?'class="ghost"':''} id="joinThis">${host?'Play instead of watching':'Join the game'}</button>`}
-  ${host?`<label>Island<select id="board"><option value="starter" ${(s.settings.board||'starter')==='starter'?'selected':''}>Starter island: set board, huts already placed</option><option value="random" ${s.settings.board==='random'?'selected':''}>Random island: new board, place your own huts</option><option value="voyages" ${s.settings.board==='voyages'?'selected':''}>Voyages, Archipelago: three islets to sail to</option><option value="fog" ${s.settings.board==='fog'?'selected':''}>Voyages, Fog isles: explore hidden waters</option><option value="shores" ${s.settings.board==='shores'?'selected':''}>Voyages, Far shore: race for one big island</option></select></label><label>Rules<select id="chiefs"><option value="" ${s.settings.chiefs?'':'selected'}>Classic: totem cards and Storm lord</option><option value="1" ${s.settings.chiefs?'selected':''}>Chieftains: lodge goods, guardians and the kraken</option></select></label><label>Points to win<select id="target">${TARGETS.map(t=>`<option ${s.settings.target===t?'selected':''}>${t}</option>`).join('')}</select></label>
+  ${host?`<label>Island<select id="board"><option value="voyages" ${!isVoy(s.settings.board)||s.settings.board==='voyages'?'selected':''}>Archipelago: three islets to sail to</option><option value="fog" ${s.settings.board==='fog'?'selected':''}>Fog isles: explore hidden waters</option><option value="shores" ${s.settings.board==='shores'?'selected':''}>Far shore: race for one big island</option></select></label><label>Rules<select id="chiefs"><option value="" ${s.settings.chiefs?'':'selected'}>Classic: totem cards and Storm lord</option><option value="1" ${s.settings.chiefs?'selected':''}>Chieftains: lodge goods, guardians and the kraken</option></select></label><label>Points to win<select id="target">${TARGETS.map(t=>`<option ${s.settings.target===t?'selected':''}>${t}</option>`).join('')}</select></label>
   <div class="row"><button class="ghost" id="addbot" ${s.players.length>=5?'disabled':''}>+ Computer player</button><button id="start" ${s.players.length>=2?'':'disabled'}>Start game</button></div>`:`<p class="dim small">${s.settings.chiefs?'Chieftains rules. ':''}First to ${s.settings.target} points wins. Waiting for the host to start…</p><button class="ghost" id="leave">Leave</button>`}
   </div>${hostTools(s)}${rules}`;
 }
