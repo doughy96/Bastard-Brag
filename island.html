@@ -323,7 +323,8 @@ const handTotal=h=>Object.values(h||{}).reduce((s,n)=>s+(n||0),0);
 const afford=(h,c)=>Object.entries(c).every(([r,n])=>(h[r]||0)>=n);
 const pay=(h,c)=>{for(const[r,n]of Object.entries(c))h[r]-=n};
 const emptyHand=()=>({wood:0,stone:0,fish:0,fruit:0,shell:0});
-const curPid=g=>g.phase==='setup'?g.setupSeq[g.setup.i]:g.order[g.turn];
+const curPid=g=>g.phase==='setup'?g.setupSeq[g.setup.i]:(g.step==='sbp'&&g.sbp&&g.sbp.length?g.sbp[0]:g.order[g.turn]);
+const SBP_OK=['build','totem','improve','guard','train','wake','wall','end'];
 const nameOf=(g,pid)=>(g.players.find(p=>p.pid===pid)||{}).name||'?';
 const colorOf=(g,pid)=>(g.players.find(p=>p.pid===pid)||{}).color||'#fff';
 function count(g,pid){let hut=0,lodge=0,bridge=0,ship=0;for(const k in g.huts){const h=g.huts[k];if(h.p===pid){h.l?lodge++:hut++}}for(const k in g.bridges)if(g.bridges[k]===pid)bridge++;for(const k in g.ships||{})if(g.ships[k]===pid)ship++;return{hut,lodge,bridge,ship}}
@@ -366,7 +367,7 @@ function vp(g,pid,hidden){const c=count(g,pid);let n=c.hut+2*c.lodge+(g.longest=
   if(g.chiefs)n+=(g.merchant&&g.merchant.p===pid?1:0)+2*TRACKS.filter(t=>g.hall&&g.hall[t]&&g.hall[t].p===pid).length+((g.hero||{})[pid]||0)+((g.vpc||{})[pid]||0);if(hidden)n+=(g.totems[pid]||[]).filter(t=>t.k==='idol').length;return n}
 function rate(g,pid,res){if(g.chiefs&&g.merchant&&g.merchant.p===pid&&g.hexes[g.merchant.h].res===res)return 2;if(g.chiefs&&COM.includes(res))return(g.market===pid||((g.lv||{})[pid]||{}).trade>=3)?2:4;let r=g.chiefs&&g.market===pid?2:4;for(const k in g.huts){if(g.huts[k].p!==pid)continue;for(const d of g.docks||[]){if(E[d.e].a!=k&&E[d.e].b!=k)continue;if(d.t===res)r=Math.min(r,2);else if(d.t==='any')r=Math.min(r,3)}}return r}
 function say(g,t){g.log.unshift(t);if(g.log.length>40)g.log.length=40}
-function checkWin(g){if(g.phase!=='play')return;const p=curPid(g);if(vp(g,p,true)>=g.settings.target){g.phase='over';g.winner=p;say(g,`🏆 ${nameOf(g,p)} wins with ${vp(g,p,true)} points!`)}}
+function checkWin(g){if(g.phase!=='play'||g.step==='sbp')return;const p=curPid(g);if(vp(g,p,true)>=g.settings.target){g.phase='over';g.winner=p;say(g,`🏆 ${nameOf(g,p)} wins with ${vp(g,p,true)} points!`)}}
 function produce(g,n){
   const want={},comGain={};
   g.goldPick={};
@@ -388,6 +389,8 @@ function stormVictims(g){const s=new Set();const tot=p=>g.counts?g.counts[p]:han
 function steal(g,from){const h=g.hands[from],pool=[];for(const r of kinds(g))for(let i=0;i<(h[r]||0);i++)pool.push(r);if(!pool.length)return;const r=pool[rnd(pool.length)];h[r]--;g.hands[curPid(g)][r]++;g.stole={from,to:curPid(g),r};say(g,`${nameOf(g,curPid(g))} pinched a card from ${nameOf(g,from)}`)}
 function afterStorm(g){const vs=stormVictims(g);if(g.shaman){g.shaman=false;for(const v of vs)steal(g,v);g.step=g.back;return}g.stealKind=g.moved;if(vs.length===1){steal(g,vs[0]);g.step=g.back}else if(vs.length>1)g.step='steal';else g.step=g.back}
 
+const SEATS=5;
+const SEAT_BONUS=[0,0,1,2,4]; // catch-up resources for later seats, tuned by tests/combos.js
 const TARGETS=[6,8,10,12,13,14,15,16];
 const baseTarget=st=>(isVoy(st.board)?13:10)+(st.chiefs?(isVoy(st.board)?2:3):0);
 function reduce(g,a){
@@ -398,14 +401,15 @@ function reduce(g,a){
   g=clone(g);g.gain=null;g.stole=null;g.fresh=null;g.traded=null;
   const inGame=g.order&&g.order.includes(pid);
   switch(a.type){
-    case'join':{if(g.phase!=='lobby'||g.players.some(p=>p.pid===pid)||g.players.length>=5)return null;const used=g.players.map(p=>p.color);g.players.push({pid,name:a.name||pid,color:COLORS.find(c=>!used.includes(c))});return g}
+    case'join':{if(g.phase!=='lobby'||g.players.some(p=>p.pid===pid)||g.players.length>=SEATS)return null;const used=g.players.map(p=>p.color);g.players.push({pid,name:a.name||pid,color:COLORS.find(c=>!used.includes(c))});return g}
     case'remove':{if(g.phase!=='lobby')return null;if(pid!==g.host&&a.target!==pid)return null;g.players=g.players.filter(p=>p.pid!==a.target);return g}
     case'settings':{if(pid!==g.host||g.phase!=='lobby')return null;const t=+a.target;if(TARGETS.includes(t))g.settings.target=t;
       let re=false;if(VMAPS.includes(a.board)){g.settings.board=a.board;re=true}if(a.chiefs!=null){g.settings.chiefs=!!a.chiefs;re=true}
       if(re)g.settings.target=baseTarget(g.settings);return g}
     case'color':{if(g.phase!=='lobby')return null;const p=g.players.find(p=>p.pid===pid);if(!p||!COLORS.includes(a.color)||g.players.some(q=>q.color===a.color))return null;p.color=a.color;return g}
     case'start':{
-      if(pid!==g.host||g.phase!=='lobby'||g.players.length<2)return null;
+      if(pid!==g.host||g.phase!=='lobby')return null;
+      g.players=g.players.slice(0,SEATS);for(let i=1;g.players.length<SEATS;i++){const id='bot-'+i;if(g.players.some(p=>p.pid===id))continue;const used=g.players.map(p=>p.color);g.players.push({pid:id,name:BOT_NAMES[(i-1)%BOT_NAMES.length],color:COLORS.find(c=>!used.includes(c))})}
       useMap('classic');
       if(!isVoy(g.settings.board)){g.settings.board='voyages';g.settings.target=baseTarget(g.settings)}
       Object.assign(g,{phase:'setup',order:shuf(g.players.map(p=>p.pid)),hexes:makeBoard(),huts:{},bridges:{},hands:{},totems:{},played:{},deck:DECK(),longest:null,lord:null,lens:{},offer:null,dice:null,rolls:0,free:0,turn:0,turnNo:0,step:null,winner:null,log:[],usedTotem:false,bids:[]});
@@ -456,7 +460,7 @@ function reduce(g,a){
       if(a.kind==='ship'){if(!shipOk(g,e,pid,g.setup.last))return null;g.ships[e]=pid;g.shipTurn[e]=0}
       else{if(!bridgeOk(g,e,pid,g.setup.last))return null;g.bridges[e]=pid}
       g.fresh={e};g.setup.i++;g.setup.need='hut';g.setup.last=null;
-      if(g.setup.i>=g.setupSeq.length){awards(g);g.phase='play';g.turn=0;g.turnNo=1;g.step='roll';say(g,`Islands settled! ${nameOf(g,g.order[0])} rolls first.`)}
+      if(g.setup.i>=g.setupSeq.length){g.order.forEach((p,i)=>{for(let k=0;k<(SEAT_BONUS[i]||0);k++)g.hands[p][RES[Math.floor(Math.random()*RES.length)]]++});awards(g);g.phase='play';g.turn=0;g.turnNo=1;g.step='roll';say(g,`Islands settled! ${nameOf(g,g.order[0])} rolls first.`)}
       return g;
     }
     return null;
@@ -526,7 +530,7 @@ function reduce(g,a){
       g.totems[pid].splice(i,1);g.usedTotem=true;checkWin(g);return g;
     }
   }
-  if(s!=='main')return null;
+  if(s!=='main'&&!(s==='sbp'&&SBP_OK.includes(a.type)))return null;
   switch(a.type){
     case'build':{
       const k=a.kind,c=count(g,pid);
@@ -557,7 +561,10 @@ function reduce(g,a){
     }
     case'reject':{const b=(g.bids||[]).find(x=>x.id===a.id);if(!b)return null;g.bids=g.bids.filter(x=>x.id!==a.id);say(g,nameOf(g,pid)+' turns down '+nameOf(g,b.from)+"'s offer");return g}
     case'end':{
-      g.offer=null;g.free=0;g.usedTotem=false;g.turn=(g.turn+1)%g.order.length;g.turnNo++;g.step='roll';g.newTotem=null;g.bids=[];g.movedShip=false;g.dice=null;g.omen=null;g.market=null;g.hoist=null;g.fixDice=null;return g;
+      if(s==='sbp'){g.sbp.shift();if(!g.sbp.length)nextTurn(g);return g}
+      g.offer=null;g.free=0;g.usedTotem=false;g.newTotem=null;g.bids=[];g.movedShip=false;g.omen=null;g.market=null;g.hoist=null;g.fixDice=null;
+      if(g.order.length>=5){const n=g.order.length;g.sbp=[];for(let k=1;k<n;k++)g.sbp.push(g.order[(g.turn+k)%n]);g.step='sbp';return g}
+      nextTurn(g);return g;
     }
   }
   return null;
@@ -660,7 +667,7 @@ function chiefAct(g,a,pid,hand,s){
       take();checkWin(g);return g;
     }
   }
-  if(s!=='main')return;
+  if(s!=='main'&&!(s==='sbp'&&SBP_OK.includes(a.type)))return;
   switch(a.type){
     case'improve':{const t=a.track;if(!TRACKS.includes(t))return null;const L=g.lv[pid][t],c=TRACK[t].c,cost=improveCost(g,pid,t);if(L>=5||!lodgesOf(g,pid).length||hand[c]<cost)return null;
       hand[c]-=cost;if(g.hoist===pid)g.hoist=null;g.lv[pid][t]=L+1;say(g,`${TRACK[t].i} ${nameOf(g,pid)} raises ${TRACK[t].n} to level ${L+1}`);halls(g);checkWin(g);return g}
@@ -720,6 +727,7 @@ function chiefAny(g,a,pid,hand){
   }
 }
 function trainOk(g,v,pid){const k=(g.guards||{})[v];if(!k||k.p!==pid||k.lv>=3||k.tr===g.turnNo)return false;if(k.lv===2&&g.lv[pid].might<3)return false;return guardAt(g,pid,k.lv+1)<2}
+function nextTurn(g){g.sbp=null;g.turn=(g.turn+1)%g.order.length;g.turnNo++;g.step='roll';g.dice=null;checkWin(g)}
 const fmtRes=o=>Object.entries(o).map(([r,k])=>k+RI[r]).join(' ');
 
 /* ---------- networking: the game runs on the host's phone; others connect by code ---------- */
@@ -859,7 +867,7 @@ const isBot=pid=>typeof pid==='string'&&pid.startsWith('bot-');
 let botT=null,botFails=0,botPaused=false,botSpeed=+(LS.get('isle.speed')||1)||1;
 const SPEEDS=[[2,'🐢 Slow'],[1,'Normal'],[0.4,'⏩ Fast'],[0.1,'⚡ Turbo']];
 function addBot(){
-  const g=H.game;if(!g||g.phase!=='lobby'||g.players.length>=5)return;
+  const g=H.game;if(!g||g.phase!=='lobby'||g.players.length>=SEATS)return;
   const used=new Set(g.players.map(p=>p.pid));let i=1;while(used.has('bot-'+i))i++;
   hostApply({pid:'bot-'+i,type:'join',name:BOT_NAMES[(i-1)%BOT_NAMES.length]});
 }
@@ -938,7 +946,7 @@ function bestBridge(g,pid,fromV){
   return best;
 }
 function botMove(g,pid){
-  const tk=g.phase+':'+g.turnNo;if(tk!==botTurnKey){botTurnKey=tk;botBridges=0;botOffered=false}
+  const tk=g.phase+':'+g.turnNo+':'+(g.step==='sbp'?'sbp'+pid:'');if(tk!==botTurnKey){botTurnKey=tk;botBridges=0;botOffered=false}
   const h=g.hands[pid],c=count(g,pid);
   if(g.phase==='setup'){
     if(g.setup.need==='hut'){let bv=null,bs=-1;V.forEach((_,v)=>{if(!hutOk(g,v,pid,true))return;const s=vScore(g,v,pid)+Math.random()*0.6;if(s>bs){bs=s;bv=v}});return{type:'build',kind:'hut',at:bv}}
@@ -953,6 +961,15 @@ function botMove(g,pid){
     return{type:'roll'}}
   if(s==='storm'){let bh=null,bs=-99;HEX.forEach((_,i)=>{if(i===g.storm||!isLand(g,i))return;const t=g.hexes[i];let sc=0;for(const v of HEX[i].v){const b=g.huts[v];if(!b)continue;if(b.p===pid){sc-=20;continue}sc+=(b.l?2:1)*(PIP[t.num]||0)*(1+vp(g,b.p)/5)+(handTotal(g.hands[b.p])>0?1:0)}sc+=Math.random();if(sc>bs){bs=sc;bh=i}});return{type:'storm',hex:bh}}
   if(s==='steal'){const vs=stormVictims(g).sort((a,b)=>vp(g,b)-vp(g,a)||handTotal(g.hands[b])-handTotal(g.hands[a]));return{type:'steal',target:vs[0]}}
+  if(s==='sbp'){
+    if(g.chiefs){const L=g.lv[pid];if(lodgesOf(g,pid).length)for(const t of TRACKS)if(L[t]<5&&h[TRACK[t].c]>=improveCost(g,pid,t))return{type:'improve',track:t};
+      if(g.kraken>=4&&defenseAll(g)<krakenStrength(g)){const sl=guardsOf(g,pid).find(v=>!g.guards[v].on);if(sl!=null&&afford(h,GCOST.wake))return{type:'wake',at:sl}}}
+    if(afford(h,COST.lodge)&&c.lodge<LIMIT.lodge){let bv=null,bs=-1;for(const k in g.huts)if(lodgeOk(g,+k,pid)){const sc=vScore(g,+k,pid);if(sc>bs){bs=sc;bv=+k}}if(bv!=null)return{type:'build',kind:'lodge',at:bv}}
+    const sp=V.map((_,v)=>v).filter(v=>hutOk(g,v,pid,false));
+    if(afford(h,COST.hut)&&c.hut<LIMIT.hut&&sp.length){sp.sort((a,b)=>vScore(g,b,pid)-vScore(g,a,pid));return{type:'build',kind:'hut',at:sp[0]}}
+    if(!sp.length&&handTotal(h)>=7&&botBridges<2){const ks=[];if(afford(h,COST.bridge)&&c.bridge<LIMIT.bridge)ks.push('bridge');if(g.map==='voyages'&&afford(h,COST.ship)&&c.ship<LIMIT.ship)ks.push('ship');if(ks.length){const r=bestRoute(g,pid,null,ks);if(r){botBridges++;return{type:'build',kind:r.kind,at:r.e}}}}
+    return{type:'end'};
+  }
   if(s!=='main')return null;
   if(g.offer&&g.offer.from===pid){if(Date.now()-g.offer.at>7000||g.offer.no.length>=g.order.length-1)return{type:'cancel'};return null}
   // free bridges
@@ -1011,7 +1028,6 @@ function botJob(g){
 }
 function scheduleBots(){
   clearTimeout(botT);botT=null;const g=H.game;if(!isHost||!g)return;
-  const key=g.phase+':'+g.turnNo;if(key!==botTurnKey){botTurnKey=key;botBridges=0;botOffered=false}
   const j=botJob(g);if(!j)return;
   const watching=g.order&&!g.order.includes(me.pid);if(watching&&botPaused)return;
   botT=setTimeout(()=>{botT=null;const g2=H.game;const j2=botJob(g2);if(!j2||j2.pid!==j.pid){scheduleBots();return}
@@ -1030,6 +1046,7 @@ const rules=`<details><summary>How to play</summary><ul>
 
 <li>The map (play to 13): a home island, three islands in sight across open sea, and fog over the rest. Reach a fogged tile with a bridge or canoe to reveal it: land pays you 1 of its resource on the spot, and every island has its own harbours. Canoes 🛶 (${costHtml(COST.ship)}) are sea routes: they must join your hut or another canoe, and they count toward the Longest causeway (a run can switch between bridges and canoes only at your own hut). Once per turn you can move a canoe at the open end of your sea route. Your first hut on each new islet is worth +2. Treasure coves 💰 pay any resource you pick. On a 7 you can send the storm to land or the raider 🏴‍☠️ to sea: canoes can't be built or moved next to the raider, and it pinches from a canoe owner beside it.</li>
 
+<li>Every game has 5 seats; computer players fill any empty ones. After each turn comes a <b>special build</b>: each other player in turn may build (no trading, cards or moving), then taps Done. You can only win on your own turn.</li>
 <li>On your go, roll two dice. Every tile with that number pays out to the huts on its corners (1 card) and lodges (2 cards).</li>
 <li>Build: bridge ${costHtml(COST.bridge)}, hut ${costHtml(COST.hut)} (1 point, two corners away from any other hut, on your bridge), lodge ${costHtml(COST.lodge)} (upgrade a hut, 2 points), totem ${costHtml(COST.totem)}.</li>
 <li>Roll a 7 and a storm hits: anyone holding more than 7 cards loses half, then the roller moves the storm ⛈️ onto a tile (it stops producing) and pinches a card from someone living there.</li>
@@ -1114,6 +1131,7 @@ function playersStrip(s){
 }
 function statusLine(s){
   const p=curPid(s),mine=p===me.pid,nm=esc(nameOf(s,p));
+  if(s.step==='sbp')return mine?'🔨 Special build: build if you like (no trading or cards), then tap Done':`🔨 Special build: ${nm} may build…`;
   if(s.step==='pillage')return(s.pillage||{})[me.pid]?'💥 The kraken attacks! Tap the lodge you will lose':`Waiting for ${Object.keys(s.pillage||{}).map(x=>esc(nameOf(s,x))).join(', ')} to pick a lodge to lose…`;
   if(s.step==='cards')return(s.cardDrop||{})[me.pid]?`Too many chief's cards: put back ${s.cardDrop[me.pid]}`:`Waiting for ${Object.keys(s.cardDrop||{}).map(x=>esc(nameOf(s,x))).join(', ')} to put back a card…`;
   if(s.step==='relocate')return s.relocate&&s.relocate.p===me.pid?(s.relocate.mine?'Tap a corner on your route for your new guardian':'Your guardian was pushed away: tap a corner on your route for it'):`Waiting for ${esc(nameOf(s,s.relocate&&s.relocate.p))} to move a guardian…`;
@@ -1140,7 +1158,7 @@ function targets(s){
   if(s.phase==='setup'){if(s.setup.need==='hut')o.tv=V.map((_,v)=>v).filter(v=>hutOk(s,v,pid,true));else o.te=E.map((_,e)=>e).filter(e=>bridgeOk(s,e,pid,s.setup.last)||shipOk(s,e,pid,s.setup.last));return o}
   if(s.phase!=='play')return o;
   if(s.step==='storm'){o.th=HEX.map((_,i)=>i).filter(i=>i!==s.storm&&i!==s.raider&&s.hexes[i].res!=='fog');return o}
-  if(s.step!=='main')return o;
+  if(s.step!=='main'&&s.step!=='sbp')return o;
   const m=s.free>0?'route':ui.mode;
   if(m==='route')o.te=E.map((_,e)=>e).filter(e=>bridgeOk(s,e,pid)||shipOk(s,e,pid));
   if(m==='bridge')o.te=E.map((_,e)=>e).filter(e=>bridgeOk(s,e,pid));
@@ -1173,14 +1191,14 @@ function krakenBar(s){
   <div class="small">Kraken ${s.kraken}/${KRAKEN_STEPS} · strength <b>${str}</b> (lodges) vs guardians awake <b class="${def>=str?'ok':'bad'}">${def}</b>${s.locked?` · <span class="dim">storm${s.map==='voyages'?' and raider':''} stuck until it first attacks</span>`:''}</div></div>`;
 }
 function chiefPanels(s,h,ro){
-  const pid=me.pid;const lv=(s.lv||{})[pid]||{};const has=lodgesOf(s,pid).length>0;const myMain=!ro&&curPid(s)===pid&&s.step==='main';
+  const pid=me.pid;const lv=(s.lv||{})[pid]||{};const has=lodgesOf(s,pid).length>0;const myMain=!ro&&curPid(s)===pid&&(s.step==='main'||s.step==='sbp');const sbpNow=s.step==='sbp';
   let out=`<div class="panel"><b>🏯 Lodge upgrades</b><p class="small dim">${has?'Spend goods from your lodges. Level 3 unlocks a power; first to level 4 raises a Great hall (+2).':'You need a lodge to start upgrading.'}</p><div class="trk">${TRACKS.map(t=>{const T=TRACK[t],L=lv[t]||0,c=T.c,ok=myMain&&has&&L<5&&(h[c]||0)>=L+1;
     return`<div class="tk"><span class="e">${T.i}</span><span><b>${T.n}</b> <span class="pips">${[1,2,3,4,5].map(i=>`<i style="${i<=L?'background:'+T.col:''}"></i>`).join('')}</span><br><span class="small dim">${L>=3?'✓ ':''}${T.d3}</span></span>${L<5?`<button class="sm" data-imp="${t}" ${ok?'':'disabled'}>${RI[c].repeat(L+1)}</button>`:'<span class="small">max</span>'}</div>`}).join('')}</div></div>`;
   const gs=guardsOf(s,pid);
   if(gs.length){out+=`<div class="panel"><b>🛡️ Your guardians</b><p class="small dim">Awake guardians fight the kraken. They can act from the turn after they wake: move along your routes (and push weaker guardians aside) or chase off the storm${s.map==='voyages'?' or raider':''} next to them. Acting puts them back to sleep.</p><div class="trk">${gs.map(v=>{const k=s.guards[v];const sel=ui.gsel==v;
     const can=myMain&&k.on&&k.at<s.turnNo;const near=V[v].h.some(x=>x===s.storm||x===s.raider);
     return`<div class="tk ${sel?'sel':''}"><span class="e">🛡️</span><span><b>Level ${k.lv}</b> ${k.on?'<span class="badge">awake</span>':'<span class="dim small">asleep</span>'}</span><span class="gb">
-    ${myMain?`<button class="sm ghost" data-gact="train" data-gv="${v}" ${trainOk(s,v,pid)&&afford(h,GCOST.train)?'':'disabled'}>Train ${costHtml(GCOST.train)}</button>${k.on?'':`<button class="sm ghost" data-gact="wake" data-gv="${v}" ${afford(h,GCOST.wake)?'':'disabled'}>Wake ${costHtml(GCOST.wake)}</button>`}${k.on?`<button class="sm ghost" data-gact="gmove" data-gv="${v}" ${can?'':'disabled'}>Move</button><button class="sm ghost" data-gact="chase" data-gv="${v}" ${can&&near&&!s.locked?'':'disabled'}>Chase</button>`:''}`:''}</span></div>`}).join('')}</div></div>`}
+    ${myMain?`<button class="sm ghost" data-gact="train" data-gv="${v}" ${trainOk(s,v,pid)&&afford(h,GCOST.train)?'':'disabled'}>Train ${costHtml(GCOST.train)}</button>${k.on?'':`<button class="sm ghost" data-gact="wake" data-gv="${v}" ${afford(h,GCOST.wake)?'':'disabled'}>Wake ${costHtml(GCOST.wake)}</button>`}${k.on&&!sbpNow?`<button class="sm ghost" data-gact="gmove" data-gv="${v}" ${can?'':'disabled'}>Move</button><button class="sm ghost" data-gact="chase" data-gv="${v}" ${can&&near&&!s.locked?'':'disabled'}>Chase</button>`:''}`:''}</span></div>`}).join('')}</div></div>`}
   return out;
 }
 function cardPanel(s){
@@ -1266,16 +1284,16 @@ function game(s){
       if(s.map==='voyages'&&s.step==='main'&&s.free>0)html+=routeToggle();
       if(s.step==='roll')html+=`<button id="roll" class="coral" style="min-height:58px;font-size:20px">🎲 Roll the dice</button>`;
       if(s.step==='steal')html+=`<div class="acts">${stormVictims(s).map(p=>`<button data-steal="${esc(p)}">${esc(nameOf(s,p))} (${s.counts[p]} cards)</button>`).join('')}</div>`;
-      if(s.step==='main'){
+      if(s.step==='main'||s.step==='sbp'){const sbp=s.step==='sbp';
         const sp=V.some((_,v)=>hutOk(s,v,pid,false)),lp=V.some((_,v)=>lodgeOk(s,v,pid)),bp=E.some((_,e)=>bridgeOk(s,e,pid));
         const B2=(k,icon,label,ok)=>`<button data-mode="${k}" class="${ui.mode===k?'on':''}" ${ok?'':'disabled'}><span class="bi">${icon}</span>${label}<span class="cost">${costHtml(GCOST[k])}</span></button>`;
         const B=(k,icon,label,ok)=>`<button data-mode="${k}" class="${ui.mode===k?'on':''}" ${ok?'':'disabled'}><span class="bi">${icon}</span>${label}<span class="cost">${costHtml(COST[k])}</span></button>`;
         const voy=s.map==='voyages',shp=voy&&E.some((_,e)=>shipOk(s,e,pid)),mv=voy&&!s.movedShip&&Object.keys(s.ships||{}).some(e=>openShip(s,+e,pid));
-        html+=`<div class="build">${B('bridge','🌉','Bridge',afford(h,COST.bridge)&&bp&&c.bridge<LIMIT.bridge)}${voy?B('ship','🛶','Canoe',afford(h,COST.ship)&&shp&&c.ship<LIMIT.ship):''}${B('hut','🛖','Hut',afford(h,COST.hut)&&sp&&c.hut<LIMIT.hut)}${B('lodge','🏯','Lodge',afford(h,COST.lodge)&&lp&&c.lodge<LIMIT.lodge)}${s.chiefs?`${B2('guard','🛡️','Guardian',afford(h,GCOST.guard)&&guardAt(s,pid,1)<2&&V.some((_,v)=>guardOk(s,v,pid)))}${B2('wall','🪵','Palisade',afford(h,GCOST.wall)&&wallsOf(s,pid)<3&&lodgesOf(s,pid).some(v=>!s.huts[v].w))}`:`<button id="totem" ${afford(h,COST.totem)&&s.deckLeft>0?'':'disabled'}><span class="bi">🗿</span>Totem card<span class="cost">${costHtml(COST.totem)}</span></button>`}${voy?`<button data-mode="move" class="${ui.mode==='move'?'on':''}" ${mv?'':'disabled'}><span class="bi">🧭</span>Move canoe<span class="cost">free, once</span></button>`:''}</div>`;
+        html+=`<div class="build">${B('bridge','🌉','Bridge',afford(h,COST.bridge)&&bp&&c.bridge<LIMIT.bridge)}${voy?B('ship','🛶','Canoe',afford(h,COST.ship)&&shp&&c.ship<LIMIT.ship):''}${B('hut','🛖','Hut',afford(h,COST.hut)&&sp&&c.hut<LIMIT.hut)}${B('lodge','🏯','Lodge',afford(h,COST.lodge)&&lp&&c.lodge<LIMIT.lodge)}${s.chiefs?`${B2('guard','🛡️','Guardian',afford(h,GCOST.guard)&&guardAt(s,pid,1)<2&&V.some((_,v)=>guardOk(s,v,pid)))}${B2('wall','🪵','Palisade',afford(h,GCOST.wall)&&wallsOf(s,pid)<3&&lodgesOf(s,pid).some(v=>!s.huts[v].w))}`:`<button id="totem" ${afford(h,COST.totem)&&s.deckLeft>0?'':'disabled'}><span class="bi">🗿</span>Totem card<span class="cost">${costHtml(COST.totem)}</span></button>`}${voy&&!sbp?`<button data-mode="move" class="${ui.mode==='move'?'on':''}" ${mv?'':'disabled'}><span class="bi">🧭</span>Move canoe<span class="cost">free, once</span></button>`:''}</div>`;
         if(s.chiefs)html+=chiefPanels(s,h);
         if(ui.mode&&!ui.mode.startsWith('card:'))html+=`<p class="small dim" style="text-align:center">${ui.mode==='gmove'?'Tap a glowing corner along your route for the guardian.':ui.mode==='move'?(ui.moveFrom==null?'Tap one of your glowing canoes (an open end of your sea route).':'Now tap where it should go.'):`Tap a glowing ${ui.mode==='bridge'||ui.mode==='ship'?'edge':'corner'} on the map.`} <button class="ghost sm" id="cancelMode">Cancel</button></p>`;
         html+=ui.trade?tradePanel(s,h):'';
-        html+=`<div class="acts">${ui.trade?'':'<button class="ghost" id="openTrade">🤝 Trade</button>'}<button class="coral" id="endTurn">End turn ➜</button></div>`;
+        html+=sbp?`<div class="acts"><button class="coral" id="endTurn">Done building ➜</button></div>`:`<div class="acts">${ui.trade?'':'<button class="ghost" id="openTrade">🤝 Trade</button>'}<button class="coral" id="endTurn">End turn ➜</button></div>`;
       }
     }
     if(!watcher)html+=s.chiefs?cardPanel(s):totemPanel(s);
@@ -1298,13 +1316,13 @@ function lobby(s){
   const host=me.pid===s.host;
   return`<div class="top"><h2>Tide<span style="color:var(--gold)">break</span></h2><span class="code">${esc(code)}</span></div>
   ${status?`<p class="status">${esc(status)}</p>`:''}
-  <div class="panel"><p>Table code <b class="code">${esc(code)}</b></p><p class="dim small">Friends open this page, tap Join and type the code. 2 to 5 players.</p>
+  <div class="panel"><p>Table code <b class="code">${esc(code)}</b></p><p class="dim small">Friends open this page, tap Join and type the code. Every game has 4 seats: computer players fill any empty ones when you start.</p>
   <div class="lob">${s.players.map(p=>`<div class="p"><span class="dot" style="background:${p.color}"></span><b>${esc(p.name)}${p.pid===me.pid?' (you)':''}${p.pid===s.host?' · host':''}</b>${(host&&p.pid!==me.pid)?`<button class="ghost sm" data-rm="${esc(p.pid)}">Remove</button>`:''}</div>`).join('')}</div>
   ${host&&s.players.some(p=>p.pid===me.pid)?'<button class="ghost" id="sitOut">👀 Sit out and watch the bots</button>':''}
-  ${host&&!s.players.some(p=>p.pid===me.pid)?'<p class="small dim">You\'re sitting out and will watch. With only computer players you can see every hand and change the bot speed.</p>':''}
+  ${host&&!s.players.some(p=>p.pid===me.pid)?'<p class="small dim">You\'re sitting out and will watch. Computer players take the empty seats. With only computer players you can see every hand and change the bot speed.</p>':''}
   ${s.players.some(p=>p.pid===me.pid)?`<div class="row">${COLORS.map(c=>`<button class="sm" data-color="${c}" style="background:${c};flex:0 0 40px;min-height:36px" ${s.players.some(p=>p.color===c)?'disabled':''} aria-label="Pick colour"></button>`).join('')}</div>`:`<button ${host?'class="ghost"':''} id="joinThis">${host?'Play instead of watching':'Join the game'}</button>`}
   ${host?`<p class="small dim">🗺️ One big sea: a home island, three islands in sight, and fog hiding more to explore.</p><label>Rules<select id="chiefs"><option value="" ${s.settings.chiefs?'':'selected'}>Classic: totem cards and Storm lord</option><option value="1" ${s.settings.chiefs?'selected':''}>Chieftains: lodge goods, guardians and the kraken</option></select></label><label>Points to win<select id="target">${TARGETS.map(t=>`<option ${s.settings.target===t?'selected':''}>${t}</option>`).join('')}</select></label>
-  <div class="row"><button class="ghost" id="addbot" ${s.players.length>=5?'disabled':''}>+ Computer player</button><button id="start" ${s.players.length>=2?'':'disabled'}>Start game</button></div>`:`<p class="dim small">${s.settings.chiefs?'Chieftains rules. ':''}First to ${s.settings.target} points wins. Waiting for the host to start…</p><button class="ghost" id="leave">Leave</button>`}
+  <button id="start">${s.players.length>=SEATS?'Start game':`Start game (${SEATS-s.players.length} computer player${SEATS-s.players.length>1?'s':''} join)`}</button>`:`<p class="dim small">${s.settings.chiefs?'Chieftains rules. ':''}First to ${s.settings.target} points wins. Waiting for the host to start…</p><button class="ghost" id="leave">Leave</button>`}
   </div>${hostTools(s)}${rules}`;
 }
 function hostTools(s){
@@ -1342,7 +1360,7 @@ function render(){
   const myTurn=state&&(state.phase==='play'||state.phase==='setup')&&curPid(state)===me.pid;
   if(myTurn&&!render.wasMine){try{navigator.vibrate&&navigator.vibrate(120)}catch(e){}}
   const tk=state&&state.turnNo;if(!state||state.step!=='main'||tk!==ui.tradeTurn){ui.trade=false;ui.tradeTurn=tk}
-  if(!myTurn||state.step!=='main'){ui.mode=null;ui.bankGive=null;ui.pick=null;ui.picks=[]}
+  if(!myTurn||(state.step!=='main'&&state.step!=='sbp')){ui.mode=null;ui.bankGive=null;ui.pick=null;ui.picks=[]}
   if(!(state&&state.step==='discard'))ui.dis={};
   if(!(state&&state.step==='gold'))ui.gold={};
   if(ui.mode!=='move')ui.moveFrom=null;
@@ -1421,7 +1439,7 @@ app.addEventListener('click',e=>{
     ui.picks.push(b.dataset.pr);if(ui.picks.length>=P.n){let[r1,r2]=ui.picks;if(P.dice){r1=+r1;r2=+r2}ui.pick=null;ui.picks=[];return act('play',{k:t.k,r:r1,r1,r2})}render();return}
   if(!isHost)return;
   if(b.id==='addbot'){addBot();return}
-  if(b.id==='sitOut'){const g=H.game;act('remove',{target:me.pid});let n=0;while(H.game.players.length<4&&n++<5)addBot();return}
+  if(b.id==='sitOut'){act('remove',{target:me.pid});return}
   if(b.dataset.speed){botSpeed=+b.dataset.speed;LS.set('isle.speed',String(botSpeed));scheduleBots();render();return}
   if(b.id==='pauseBots'){botPaused=!botPaused;scheduleBots();render();return}
   if(b.id==='endTable'){if(b.dataset.sure!=='1'){b.dataset.sure='1';b.textContent='Tap again to end the game for everyone';setTimeout(()=>{if(b.isConnected){b.dataset.sure='';b.textContent='End table'}},4000);return}endTable();return}
