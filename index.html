@@ -217,7 +217,35 @@ function hostApply(a){
   const nx=reduce(a.type==='create'?null:H.game,a);if(!nx)return false;
   H.game=nx;
   for(const p of nx.players){const b=H.bank[p.pid];if(b&&typeof nx.chips[p.pid]==='number'){b.chips=nx.chips[p.pid];b.topups=nx.topups[p.pid]|0}}
-  saveHost();broadcast();return true;
+  saveHost();broadcast();scheduleBots();return true;
+}
+
+/* ---------- computer players (run on the host) ---------- */
+const BOT_NAMES=['Bot Bazza','Bot Shazza','Bot Davo','Bot Kylie','Bot Robbo','Bot Tez'];
+const isBot=pid=>typeof pid==='string'&&pid.startsWith('bot-');
+let botTimer=null;
+function addBot(){
+  const g=H.game;if(!g||g.phase==='play')return;
+  const used=new Set(g.players.map(p=>p.pid));let i=1;while(used.has('bot-'+i))i++;
+  hostApply({pid:'bot-'+i,type:'join',name:BOT_NAMES[(i-1)%BOT_NAMES.length]+(i>BOT_NAMES.length?' '+i:'')});
+}
+function botPick(g,pid){
+  const h=g.hands[pid],m=g.middle,final=g.knocker!=null;
+  const cur=evalHand(h).s;
+  let best={type:'swap3',s:evalHand(m).s};
+  for(let i=0;i<3;i++)for(let j=0;j<3;j++){const t=h.slice();t[i]=m[j];const sc=evalHand(t).s;if(cmp(sc,best.s)>0)best={type:'swap1',h:i,m:j,s:sc}}
+  const canKnock=!final&&(g.settings.firstKnock||g.moves>=g.order.length);
+  const good=cur[0]>=2||(cur[0]===1&&cur[1]>=9);
+  if(final){if(g.settings.stickFinal&&cmp(cur,best.s)>=0)return{type:'stick'};return best}
+  if(canKnock&&good&&cmp(best.s,cur)<=0)return{type:'knock'};
+  if(canKnock&&good&&cur[0]>=3)return{type:'knock'};
+  return best;
+}
+function scheduleBots(){
+  clearTimeout(botTimer);const g=H.game;if(!isHost||!g)return;
+  if(g.phase!=='play'){for(const p of g.players)if(isBot(p.pid)&&(g.chips[p.pid]||0)<g.settings.stake){botTimer=setTimeout(()=>hostApply({pid:p.pid,type:'topup'}),400);return}return}
+  const pid=g.order[g.turn];if(!isBot(pid))return;
+  botTimer=setTimeout(()=>{const g2=H.game;if(!g2||g2.phase!=='play'||g2.order[g2.turn]!==pid)return;const mv=botPick(g2,pid);delete mv.s;hostApply({pid,...mv})},1300+Math.random()*900);
 }
 function hostConnection(c){
   c.on('data',async m=>{
@@ -251,7 +279,7 @@ async function startHost(name,pin,resume){
   if(saved&&saved.code===H.code&&saved.game)H.game=saved.game;else{H.game=null;hostApply({pid:me.pid,type:'create',code:H.code});}
   if(!H.game.players.some(p=>p.pid===me.pid))hostApply({pid:me.pid,type:'join'});
   LS.set('brag.session',JSON.stringify({role:'host',name,pin}));
-  status='Opening the table…';broadcast();openHostPeer(0);
+  status='Opening the table…';broadcast();scheduleBots();openHostPeer(0);
 }
 function openHostPeer(n){
   if(peer){try{peer.destroy()}catch(e){}}
@@ -349,7 +377,7 @@ function lobby(s){
   <label><span><input type="checkbox" id="fk" ${st.firstKnock?'checked':''} style="width:auto;min-height:0;margin-right:8px">Allow knocking on the first go round</span></label>
   <label><span><input type="checkbox" id="sf" ${st.stickFinal?'checked':''} style="width:auto;min-height:0;margin-right:8px">After a knock, players may stick instead of swapping</span></label></div>
   ${short.length?`<p class="dim small">${short.map(p=>esc(p.name)).join(', ')} ${short.length>1?'need':'needs'} to top up to cover the ${pot?'ante':'buy-in'}.</p>`:''}
-  <button id="start" ${s.players.length<2||short.length?'disabled':''}>Deal (${s.players.length} players)</button>${topupBtn(s)}`:`<button id="joinThis">Join this game</button>`}
+  <button id="start" ${s.players.length<2||short.length?'disabled':''}>Deal (${s.players.length} players)</button>${isHost&&s.players.length<10?'<button class="ghost" id="addbot">Add a computer player</button>':''}${topupBtn(s)}`:`<button id="joinThis">Join this game</button>`}
   ${hostTools()}<button class="ghost" id="leave">Leave</button>${rules}`;
 }
 function table(s){
@@ -451,6 +479,7 @@ app.addEventListener('click',e=>{
   if(b.id==='st')return act('stick');
   if(!isHost)return;
   if(b.id==='bank'){showBank=!showBank;render();return}
+  if(b.id==='addbot'){addBot();return}
   if(b.dataset.adj){const k=b.dataset.adj,d=+b.dataset.d,a=H.bank[k];if(!a||(H.game&&H.game.phase==='play'))return;a.chips=Math.max(0,a.chips+d);if(H.game&&H.game.chips&&k in H.game.chips)H.game.chips[k]=a.chips;saveHost();broadcast();return}
   if(b.dataset.pinreset){const a=H.bank[b.dataset.pinreset];if(a){a.hash='';a.salt='';a.resetPin=true;saveHost();toast(a.name+' can now log in with any PIN, which becomes their new one.')}return}
   if(b.id==='dl'){const blob=new Blob([JSON.stringify({bastardBragBank:1,saved:new Date().toISOString(),bank:H.bank},null,1)],{type:'application/json'});const u=URL.createObjectURL(blob);const a=document.createElement('a');const d=new Date();a.href=u;a.download='brag-bank-'+d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')+'.json';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),5000);LS.set('brag.lastBackup',d.toLocaleString('en-AU'));render();return}
