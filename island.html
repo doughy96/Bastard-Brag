@@ -41,7 +41,7 @@ button.sm{min-height:36px;padding:5px 10px;font-size:14px;border-radius:11px}
 .players{display:flex;gap:6px;overflow-x:auto;padding:2px 0 4px;scrollbar-width:none}
 .pl{flex:none;border:1px solid var(--line);border-radius:14px;padding:5px 9px 5px 8px;background:rgba(0,0,0,.25);font-size:13px;display:flex;flex-direction:column;gap:1px;min-width:84px;position:relative}
 .pl b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:110px;font-weight:600;display:flex;align-items:center;gap:5px}
-.pl .dot{width:11px;height:11px;border-radius:50%;flex:none;box-shadow:0 0 0 2px rgba(0,0,0,.35)}
+.pl .dot,.pk .dot{display:inline-block;margin-right:5px;width:11px;height:11px;border-radius:50%;flex:none;box-shadow:0 0 0 2px rgba(0,0,0,.35)}
 .pl.turn{border-color:var(--gold);box-shadow:0 0 0 2px var(--gold),0 0 16px rgba(255,209,102,.35)}
 .pl .vp{font-weight:700;color:var(--gold)}
 .pl .meta{color:var(--dim);display:flex;gap:7px}
@@ -66,6 +66,7 @@ svg .new{animation:pop .5s ease-out}
 @keyframes pulse{from{opacity:.55}to{opacity:1}}
 @keyframes glow{0%{stroke-opacity:1;stroke-width:2}100%{stroke-opacity:.15;stroke-width:.6}}
 @keyframes pop{0%{transform:scale(.2);opacity:0}70%{transform:scale(1.25)}100%{transform:scale(1);opacity:1}}
+.peek{display:grid;gap:6px}.pk{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;padding:6px 8px;border-radius:10px;background:rgba(255,255,255,.06)}.pk b{min-width:96px}.pk .pr span{white-space:nowrap;margin-right:4px}.pk .pr .z{opacity:.35}.pk .pt{letter-spacing:1px}.speed button{flex:1}
 .awards{display:grid;grid-template-columns:1fr 1fr;gap:6px}
 .aw{display:flex;gap:7px;align-items:flex-start;font-size:12px;line-height:1.3;background:rgba(0,0,0,.22);border:1px solid var(--line);border-radius:12px;padding:6px 8px}
 .aw b{font-size:13px}.aw .ai{font-size:20px}
@@ -495,6 +496,8 @@ function viewFor(pid){
   delete v.deck;v.deckLeft=(g.deck||[]).length;if(g.hands){v.bank={};for(const r of RES)v.bank[r]=bankLeft(g,r)}
   if(g.hands){v.counts={};v.tcount={};for(const p of g.order){v.counts[p]=handTotal(g.hands[p]);v.tcount[p]=g.totems[p].length}
     v.hands={};if(g.hands[pid])v.hands[pid]=g.hands[pid];
+    const watch=!g.order.includes(pid)&&g.order.every(isBot);v.reveal=watch;
+    if(watch){v.hands=clone(g.hands);v.totems=clone(g.totems);if(g.newTotem)v.newTotem=g.newTotem;v.stole=g.stole}else
     if(g.phase!=='over'){v.totems={};if(g.totems[pid])v.totems[pid]=g.totems[pid];if(g.newTotem&&curPid(g)!==pid)v.newTotem='?'}
     if(g.stole&&g.stole.from!==pid&&g.stole.to!==pid)v.stole={from:g.stole.from,to:g.stole.to};
   }
@@ -604,7 +607,8 @@ document.addEventListener('visibilitychange',()=>{if(document.visibilityState===
 /* ---------- computer players (run on the host) ---------- */
 const BOT_NAMES=['Bot Bazza','Bot Shazza','Bot Davo','Bot Kylie','Bot Robbo','Bot Tez','Bot Macca'];
 const isBot=pid=>typeof pid==='string'&&pid.startsWith('bot-');
-let botT=null,botFails=0;
+let botT=null,botFails=0,botPaused=false,botSpeed=+(LS.get('isle.speed')||1)||1;
+const SPEEDS=[[2,'🐢 Slow'],[1,'Normal'],[0.4,'⏩ Fast'],[0.1,'⚡ Turbo']];
 function addBot(){
   const g=H.game;if(!g||g.phase!=='lobby'||g.players.length>=5)return;
   const used=new Set(g.players.map(p=>p.pid));let i=1;while(used.has('bot-'+i))i++;
@@ -700,15 +704,16 @@ function scheduleBots(){
   clearTimeout(botT);botT=null;const g=H.game;if(!isHost||!g)return;
   const key=g.phase+':'+g.turnNo;if(key!==botTurnKey){botTurnKey=key;botBridges=0;botOffered=false}
   const j=botJob(g);if(!j)return;
+  const watching=g.order&&!g.order.includes(me.pid);if(watching&&botPaused)return;
   botT=setTimeout(()=>{botT=null;const g2=H.game;const j2=botJob(g2);if(!j2||j2.pid!==j.pid){scheduleBots();return}
     let a=null;try{useMap(H.game.map);a=j2.go()}catch(e){console.error(e)}
     if(!a){scheduleBots();return}
     if(hostApply({...a,pid:j2.pid}))botFails=0;else{botFails++;console.warn('bot move refused',a);if(botFails>2){botFails=0;if(!hostApply({type:'end',pid:j2.pid})&&H.game.step==='roll')hostApply({type:'roll',pid:j2.pid})}else scheduleBots()}
-  },j.d||900);
+  },(j.d||900)*(watching?botSpeed:1));
 }
 
 /* ---------- views ---------- */
-const ui={gold:{},moveFrom:null,routeKind:'bridge',mode:null,give:{},want:{},bankGive:null,dis:{},trade:false,pick:null,picks:[],lastRolls:-1,lastLog:'',showLog:false};
+const ui={seeAll:true,gold:{},moveFrom:null,routeKind:'bridge',mode:null,give:{},want:{},bankGive:null,dis:{},trade:false,pick:null,picks:[],lastRolls:-1,lastLog:'',showLog:false};
 const resChip=(r,n)=>`<span title="${RN[r]}">${RI[r]}${n>1?'<sub>×'+n+'</sub>':''}</span>`;
 const costHtml=c=>Object.entries(c).map(([r,n])=>RI[r].repeat(n)).join('');
 const rules=`<details><summary>How to play</summary><ul>
@@ -777,13 +782,13 @@ function boardSvg(s,opts){
 function die(n,red){const on={1:[4],2:[0,8],3:[0,4,8],4:[0,2,6,8],5:[0,2,4,6,8],6:[0,2,3,5,6,8]}[n]||[];return`<div class="die ${red?'red':''}">${[...Array(9)].map((_,i)=>`<i class="${on.includes(i)?'on':''}"></i>`).join('')}</div>`}
 function awardsBar(s){
   const L=s.lens||{},P=s.played||{};const mineL=L[me.pid]||0,mineP=P[me.pid]||0;
-  const lh=s.longest,sh=s.lord;
-  return`<div class="awards"><div class="aw ${lh?'held':''}"><span class="ai">🌉</span><span><b>Longest causeway</b> +2<br>${lh?`<span style="color:${colorOf(s,lh)}">●</span> ${esc(nameOf(s,lh))} · ${L[lh]} long`:'Nobody yet (needs 5)'}<br><span class="dim">Yours: ${mineL}</span></span></div>
-  <div class="aw ${sh?'held':''}"><span class="ai">⛈️</span><span><b>Storm lord</b> +2<br>${sh?`<span style="color:${colorOf(s,sh)}">●</span> ${esc(nameOf(s,sh))} · ${P[sh]} storms`:'Nobody yet (needs 3)'}<br><span class="dim">Yours: ${mineP}</span></span></div></div>`;
+  const lh=s.longest,sh=s.lord;const watch=!(s.order||[]).includes(me.pid);
+  return`<div class="awards"><div class="aw ${lh?'held':''}"><span class="ai">🌉</span><span><b>Longest causeway</b> +2<br>${lh?`<span style="color:${colorOf(s,lh)}">●</span> ${esc(nameOf(s,lh))} · ${L[lh]} long`:'Nobody yet (needs 5)'}${watch?'':`<br><span class="dim">Yours: ${mineL}</span>`}</span></div>
+  <div class="aw ${sh?'held':''}"><span class="ai">⛈️</span><span><b>Storm lord</b> +2<br>${sh?`<span style="color:${colorOf(s,sh)}">●</span> ${esc(nameOf(s,sh))} · ${P[sh]} storms`:'Nobody yet (needs 3)'}${watch?'':`<br><span class="dim">Yours: ${mineP}</span>`}</span></div></div>`;
 }
 function playersStrip(s){
   return`<div class="players">${(s.order||s.players.map(p=>p.pid)).map(pid=>{const p=s.players.find(x=>x.pid===pid)||{};const turn=s.phase!=='over'&&curPid(s)===pid;
-    const v=vp(s,pid,pid===me.pid);const conn=isBot(pid)?'':(isHost&&pid!==me.pid&&!H.conns.has(pid)?' · away':'');
+    const v=vp(s,pid,pid===me.pid||!!s.reveal);const conn=isBot(pid)?'':(isHost&&pid!==me.pid&&!H.conns.has(pid)?' · away':'');
     return`<div class="pl ${turn?'turn':''}"><b><span class="dot" style="background:${p.color}"></span>${esc(p.name)}${pid===me.pid?' (you)':''}</b>
     <span class="meta"><span class="vp">★ ${v}</span><span>🂠 ${(s.counts||{})[pid]||0}</span>${(s.tcount||{})[pid]?`<span>🗿${s.tcount[pid]}</span>`:''}${(s.played||{})[pid]?`<span>⛈️${s.played[pid]}</span>`:''}${((s.isles||{})[pid]||[]).length?`<span>🏝️${s.isles[pid].length}</span>`:''}<span>${conn}</span></span>
     ${s.longest===pid||s.lord===pid?`<span>${s.longest===pid?'<span class="badge">causeway</span> ':''}${s.lord===pid?'<span class="badge">storm lord</span>':''}</span>`:''}</div>`}).join('')}</div>`;
@@ -816,6 +821,16 @@ function targets(s){
 }
 function routeToggle(){return`<div class="row" style="align-items:center"><span class="small dim" style="flex:0 0 auto">Coast edges build a</span><button class="sm ${ui.routeKind!=='ship'?'':'ghost'}" data-rk="bridge">🌉 Bridge</button><button class="sm ${ui.routeKind==='ship'?'':'ghost'}" data-rk="ship">🛶 Canoe</button></div>`}
 function stepper(kind,r,n){return`<div class="step"><button data-st="${kind}" data-r="${r}" data-d="-1">−</button><span>${n||0}</span><button data-st="${kind}" data-r="${r}" data-d="1">+</button></div>`}
+function watchPanel(s){
+  let out=`<div class="panel"><b>👀 You're watching</b>`;
+  if(isHost)out+=`<p class="small dim">Bot speed</p><div class="row speed">${SPEEDS.map(([f,l])=>`<button class="sm ${botSpeed===f?'':'ghost'}" data-speed="${f}">${l}</button>`).join('')}</div><div class="row"><button class="sm ${botPaused?'coral':'ghost'}" id="pauseBots">${botPaused?'▶ Resume':'⏸ Pause'}</button>${s.reveal?`<button class="sm ghost" id="seeAll">${ui.seeAll?'🙈 Hide hands':'🃏 Show all hands'}</button>`:''}</div>`;
+  else if(s.reveal)out+=`<div class="row"><button class="sm ghost" id="seeAll">${ui.seeAll?'🙈 Hide hands':'🃏 Show all hands'}</button></div>`;
+  if(!s.reveal)out+=`<p class="small dim">Hands stay hidden while people are playing.</p>`;
+  out+='</div>';
+  if(s.reveal&&ui.seeAll&&s.phase==='play')out+=`<div class="panel"><div class="peek">${s.order.map(p=>{const hd=(s.hands||{})[p]||{};const tt=(s.totems||{})[p]||[];
+    return`<div class="pk"><b><span class="dot" style="background:${colorOf(s,p)}"></span>${esc(nameOf(s,p))}</b><span class="pr">${RES.map(r=>`<span class="${hd[r]?'':'z'}">${RI[r]}${hd[r]||0}</span>`).join(' ')}</span>${tt.length?`<span class="pt">${tt.map(t=>TOTEM[t.k].i).join('')}</span>`:''}</div>`}).join('')}</div></div>`;
+  return out;
+}
 function myHand(s,h){
   const g=s.gain&&s.gain[me.pid]||{};const st=s.stole&&s.stole.to===me.pid?s.stole.r:null;
   return`<div class="hand">${RES.map(r=>`<div class="rc r-${r} ${h[r]?'':'zero'} ${g[r]||st===r?'gain':''}"><span class="e">${RI[r]}</span><span class="n">${h[r]}</span><span class="l">${RN[r]}</span></div>`).join('')}</div>`;
@@ -823,6 +838,7 @@ function myHand(s,h){
 function offerBox(s,h){
   const o=s.offer;if(!o)return'';
   if(o.from===me.pid)return`<div class="offer"><div class="what">You offered ${fmtRes(o.give)} for ${fmtRes(o.want)}</div><p class="dim small">${o.no.length?esc(o.no.map(p=>nameOf(s,p)).join(', '))+' said no. ':''}Waiting for a taker…</p><button class="ghost sm" id="cancelOffer">Withdraw offer</button></div>`;
+  if(!(s.order||[]).includes(me.pid))return`<div class="offer"><div class="what">${esc(nameOf(s,o.from))} offers ${fmtRes(o.give)} for ${fmtRes(o.want)}</div>${o.no.length?`<p class="dim small">${esc(o.no.map(p=>nameOf(s,p)).join(', '))} said no.</p>`:''}</div>`;
   const no=o.no.includes(me.pid);const can=afford(h,o.want);
   return`<div class="offer"><div class="what">${esc(nameOf(s,o.from))} offers ${fmtRes(o.give)} for your ${fmtRes(o.want)}</div>${no?'<p class="dim small">You said no thanks.</p>':`<div class="acts"><button id="acceptOffer" ${can?'':'disabled'}>${can?'Deal':"You don't have it"}</button><button class="ghost" id="declineOffer">No thanks</button></div>`}</div>`;
 }
@@ -866,7 +882,8 @@ function game(s){
   if(s.phase==='setup'&&s.map==='voyages'&&curPid(s)===pid&&s.setup.need==='bridge')html+=routeToggle();
   if(s.phase==='play')html+=awardsBar(s);
   if(s.phase==='play')html+=`<div class="strip"><div class="dice ${fresh&&s.dice?'roll':''}">${s.dice?die(s.dice[0])+die(s.dice[1],true):'<span class="dim small">dice not rolled yet</span>'}</div><div class="ship">🏦 Bank: ${RES.map(r=>`<span style="white-space:nowrap">${RI[r]}<b>${(s.bank||{})[r]??''}</b></span>`).join(' ')}</div></div>`;
-  html+=myHand(s,h);
+  const watcher=!(s.order||[]).includes(pid);
+  if(watcher&&s.phase!=='over')html+=watchPanel(s);else html+=myHand(s,h);
   if(s.phase==='play'){
     const need=(s.discard||{})[pid];
     if(s.step==='discard'&&need){const n=RES.reduce((a,r)=>a+(ui.dis[r]||0),0);
@@ -891,7 +908,7 @@ function game(s){
         html+=`<div class="acts">${ui.trade?'':'<button class="ghost" id="openTrade">🤝 Trade</button>'}<button class="coral" id="endTurn">End turn ➜</button></div>`;
       }
     }
-    html+=totemPanel(s);
+    if(!watcher)html+=totemPanel(s);
   }
   if(s.phase==='over')html=`<div class="top"><h2>Tide<span style="color:var(--gold)">break</span></h2><span class="code">${esc(code)}</span></div>`+resultsView(s);
   const logs=(s.log||[]).slice(0,ui.showLog?40:4);
@@ -912,7 +929,9 @@ function lobby(s){
   ${status?`<p class="status">${esc(status)}</p>`:''}
   <div class="panel"><p>Table code <b class="code">${esc(code)}</b></p><p class="dim small">Friends open this page, tap Join and type the code. 2 to 5 players.</p>
   <div class="lob">${s.players.map(p=>`<div class="p"><span class="dot" style="background:${p.color}"></span><b>${esc(p.name)}${p.pid===me.pid?' (you)':''}${p.pid===s.host?' · host':''}</b>${(host&&p.pid!==me.pid)?`<button class="ghost sm" data-rm="${esc(p.pid)}">Remove</button>`:''}</div>`).join('')}</div>
-  ${s.players.some(p=>p.pid===me.pid)?`<div class="row">${COLORS.map(c=>`<button class="sm" data-color="${c}" style="background:${c};flex:0 0 40px;min-height:36px" ${s.players.some(p=>p.color===c)?'disabled':''} aria-label="Pick colour"></button>`).join('')}</div>`:'<button id="joinThis">Join the game</button>'}
+  ${host&&s.players.some(p=>p.pid===me.pid)?'<button class="ghost" id="sitOut">👀 Sit out and watch the bots</button>':''}
+  ${host&&!s.players.some(p=>p.pid===me.pid)?'<p class="small dim">You\'re sitting out and will watch. With only computer players you can see every hand and change the bot speed.</p>':''}
+  ${s.players.some(p=>p.pid===me.pid)?`<div class="row">${COLORS.map(c=>`<button class="sm" data-color="${c}" style="background:${c};flex:0 0 40px;min-height:36px" ${s.players.some(p=>p.color===c)?'disabled':''} aria-label="Pick colour"></button>`).join('')}</div>`:`<button ${host?'class="ghost"':''} id="joinThis">${host?'Play instead of watching':'Join the game'}</button>`}
   ${host?`<label>Island<select id="board"><option value="starter" ${(s.settings.board||'starter')==='starter'?'selected':''}>Starter island: set board, huts already placed</option><option value="random" ${s.settings.board==='random'?'selected':''}>Random island: new board, place your own huts</option><option value="voyages" ${s.settings.board==='voyages'?'selected':''}>Voyages: sail canoes to new islands (bigger map)</option></select></label><label>Points to win<select id="target">${[6,8,10,12].map(t=>`<option ${s.settings.target===t?'selected':''}>${t}</option>`).join('')}</select></label>
   <div class="row"><button class="ghost" id="addbot" ${s.players.length>=5?'disabled':''}>+ Computer player</button><button id="start" ${s.players.length>=2?'':'disabled'}>Start game</button></div>`:`<p class="dim small">First to ${s.settings.target} points wins. Waiting for the host to start…</p><button class="ghost" id="leave">Leave</button>`}
   </div>${hostTools(s)}${rules}`;
@@ -1007,6 +1026,7 @@ app.addEventListener('click',e=>{
   if(b.id==='acceptOffer')return act('accept',{id:state.offer.id});
   if(b.id==='declineOffer')return act('decline',{id:state.offer.id});
   if(b.id==='discard'){const d=ui.dis;ui.dis={};return act('discard',{give:d})}
+  if(b.id==='seeAll'){ui.seeAll=!ui.seeAll;render();return}
   if(b.id==='moreLog'){ui.showLog=!ui.showLog;render();return}
   if(b.dataset.play!=null){const i=+b.dataset.play,t=state.totems[me.pid][i];if(!t)return;
     if(t.k==='harvest'||t.k==='tribute'){ui.pick=ui.pick===i?null:i;ui.picks=[];render();return}
@@ -1016,6 +1036,9 @@ app.addEventListener('click',e=>{
     ui.picks.push(b.dataset.pr);if(ui.picks.length>=2){const[r1,r2]=ui.picks;ui.pick=null;ui.picks=[];return act('play',{k:'harvest',r1,r2})}render();return}
   if(!isHost)return;
   if(b.id==='addbot'){addBot();return}
+  if(b.id==='sitOut'){const g=H.game;act('remove',{target:me.pid});let n=0;while(H.game.players.length<4&&n++<5)addBot();return}
+  if(b.dataset.speed){botSpeed=+b.dataset.speed;LS.set('isle.speed',String(botSpeed));scheduleBots();render();return}
+  if(b.id==='pauseBots'){botPaused=!botPaused;scheduleBots();render();return}
   if(b.id==='endTable'){if(b.dataset.sure!=='1'){b.dataset.sure='1';b.textContent='Tap again to end the game for everyone';setTimeout(()=>{if(b.isConnected){b.dataset.sure='';b.textContent='End table'}},4000);return}endTable();return}
 });
 app.addEventListener('change',e=>{if(e.target.id==='target')act('settings',{target:+e.target.value});if(e.target.id==='board')act('settings',{board:e.target.value})});
