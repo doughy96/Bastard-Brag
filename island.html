@@ -188,6 +188,10 @@ const HEX=[],V=[],E=[];
 const coast=v=>V[v].h.length<3;
 const DOCK_EDGES=(()=>{const ce=E.map((e,i)=>i).filter(i=>E[i].h.length===1);const ang=i=>{const a=V[E[i].a],b=V[E[i].b];return Math.atan2((a.y+b.y)/2,(a.x+b.x)/2)};ce.sort((x,y)=>ang(x)-ang(y));const out=[];for(let k=0;k<9;k++)out.push(ce[Math.round(k*ce.length/9)%ce.length]);return out})();
 const DOCK_TYPES=['any','any','any','any','wood','stone','fish','fruit','shell'];
+/* Starter island: Tidebreak's own fixed board with balanced starting spots (pairs i and 2n-1-i go to player i) */
+const STARTER={hexes:[['fruit',5],['shell',9],['fish',9],['stone',6],['fish',4],['fruit',11],['wood',3],['shell',4],['wood',3],['volcano',0],['fish',8],['shell',10],['fruit',5],['shell',6],['wood',11],['fruit',10],['stone',12],['wood',2],['stone',8]].map(([res,num])=>({res,num})),
+  docks:['any','wood','any','stone','fish','any','fruit','shell','any'],
+  spots:[33,1,43,38,14,25,12,41,29,31],bridges:[42,1,57,50,16,31,13,58,36,39]};
 function dockAt(g,v){let best=null;for(const d of g.docks||[]){if(E[d.e].a===v||E[d.e].b===v){if(d.t!=='any'||!best)best=d.t}}return best}
 const other=(e,v)=>E[e].a===v?E[e].b:E[e].a;
 function makeBoard(){
@@ -251,14 +255,14 @@ function newShip(g){const o=RES.filter(r=>r!==g.ship);g.ship=o[rnd(o.length)]}
 
 function reduce(g,a){
   const pid=a.pid;
-  if(a.type==='create')return{v:1,code:a.code,host:pid,phase:'lobby',players:[],settings:{target:10},log:[],seq:0,games:0};
+  if(a.type==='create')return{v:1,code:a.code,host:pid,phase:'lobby',players:[],settings:{target:10,board:'starter'},log:[],seq:0,games:0};
   if(!g)return null;
   g=clone(g);g.gain=null;g.stole=null;g.fresh=null;g.traded=null;
   const inGame=g.order&&g.order.includes(pid);
   switch(a.type){
     case'join':{if(g.phase!=='lobby'||g.players.some(p=>p.pid===pid)||g.players.length>=5)return null;const used=g.players.map(p=>p.color);g.players.push({pid,name:a.name||pid,color:COLORS.find(c=>!used.includes(c))});return g}
     case'remove':{if(g.phase!=='lobby')return null;if(pid!==g.host&&a.target!==pid)return null;g.players=g.players.filter(p=>p.pid!==a.target);return g}
-    case'settings':{if(pid!==g.host||g.phase!=='lobby')return null;const t=+a.target;if([6,8,10,12].includes(t))g.settings.target=t;return g}
+    case'settings':{if(pid!==g.host||g.phase!=='lobby')return null;const t=+a.target;if([6,8,10,12].includes(t))g.settings.target=t;if(a.board==='starter'||a.board==='random')g.settings.board=a.board;return g}
     case'color':{if(g.phase!=='lobby')return null;const p=g.players.find(p=>p.pid===pid);if(!p||!COLORS.includes(a.color)||g.players.some(q=>q.color===a.color))return null;p.color=a.color;return g}
     case'start':{
       if(pid!==g.host||g.phase!=='lobby'||g.players.length<2)return null;
@@ -266,6 +270,16 @@ function reduce(g,a){
       g.storm=g.hexes.findIndex(h=>h.res==='volcano');
       const dt=shuf(DOCK_TYPES.slice());g.docks=DOCK_EDGES.map((e,i)=>({e,t:dt[i]}));
       for(const p of g.order){g.hands[p]=emptyHand();g.totems[p]=[];g.played[p]=0}
+      if((g.settings.board||'starter')==='starter'){
+        g.hexes=clone(STARTER.hexes);g.storm=9;g.docks=DOCK_EDGES.map((e,i)=>({e,t:STARTER.docks[i]}));
+        const n=g.order.length;
+        g.order.forEach((p,i)=>{for(const k of[i,2*n-1-i]){g.huts[STARTER.spots[k]]={p};g.bridges[STARTER.bridges[k]]=p}
+          for(const hi of V[STARTER.spots[2*n-1-i]].h){const t=g.hexes[hi];if(t.res!=='volcano')g.hands[p][t.res]++}});
+        g.setupSeq=g.order.slice();g.setup={i:0,need:'hut',last:null};
+        awards(g);g.phase='play';g.turn=0;g.turnNo=1;g.step='roll';
+        say(g,`Starter island! Everyone begins with 2 huts and 2 bridges. ${nameOf(g,g.order[0])} rolls first.`);
+        return g;
+      }
       g.setupSeq=[...g.order,...g.order.slice().reverse()];g.setup={i:0,need:'hut',last:null};
       say(g,'New islands! Everyone places a hut and a bridge, then again in reverse order.');
       return g;
@@ -427,7 +441,7 @@ async function startHost(name,pin){
   me.pid=r.pid;me.name=r.acc.name;isHost=true;
   let saved=null;try{saved=JSON.parse(LS.get('isle.table')||'null')}catch(e){}
   H.code=saved&&saved.code&&saved.game?saved.code:newCode();code=H.code;
-  if(saved&&saved.code===H.code&&saved.game&&saved.game.host===me.pid)H.game=saved.game;else{H.game=null;hostApply({pid:me.pid,type:'create',code:H.code})}
+  if(saved&&saved.code===H.code&&saved.game&&saved.game.host===me.pid){H.game=saved.game;if(H.game.hexes&&!H.game.docks){const dt=shuf(DOCK_TYPES.slice());H.game.docks=DOCK_EDGES.map((e,i)=>({e,t:dt[i]}));saveHost()}}else{H.game=null;hostApply({pid:me.pid,type:'create',code:H.code})}
   if(H.game.phase==='lobby'&&!H.game.players.some(p=>p.pid===me.pid))hostApply({pid:me.pid,type:'join'});
   LS.set('isle.session',JSON.stringify({role:'host',name,pin}));
   status='Opening the table…';broadcast();scheduleBots();openHostPeer(0);
@@ -585,7 +599,7 @@ const resChip=(r,n)=>`<span title="${RN[r]}">${RI[r]}${n>1?'<sub>×'+n+'</sub>':
 const costHtml=c=>Object.entries(c).map(([r,n])=>RI[r].repeat(n)).join('');
 const rules=`<details><summary>How to play</summary><ul>
 <li>The islands are 19 hex tiles. Each makes a resource: Jungle 🪵 timber, Cliffs 🪨 stone, Lagoon 🐟 fish, Orchard 🥭 fruit, Beach 🐚 shells. The Volcano makes nothing.</li>
-<li>Setup: everyone places a hut and a bridge, then again in reverse order. Your second hut gives you one of each resource around it.</li>
+<li>Starter island (the default): the same balanced board every time, and everyone starts with 2 huts and 2 bridges already placed, plus the resources around their second hut. Random island: a fresh board, and everyone places a hut and a bridge, then again in reverse order; your second hut gives you one of each resource around it.</li>
 <li>On your go, roll two dice. Every tile with that number pays out to the huts on its corners (1 card) and lodges (2 cards).</li>
 <li>Build: bridge ${costHtml(COST.bridge)}, hut ${costHtml(COST.hut)} (1 point, two corners away from any other hut, on your bridge), lodge ${costHtml(COST.lodge)} (upgrade a hut, 2 points), totem ${costHtml(COST.totem)}.</li>
 <li>Roll a 7 and a storm hits: anyone holding more than 7 cards loses half, then the roller moves the storm ⛈️ onto a tile (it stops producing) and pinches a card from someone living there.</li>
@@ -696,11 +710,11 @@ function tradePanel(s,h){
   <button id="sendOffer" ${offerOk?'':'disabled'}>${s.offer?'Offer already open':'Offer to the table'}</button></div>`;
 }
 function totemPanel(s){
-  const mine=(s.totems||{})[me.pid]||[];if(!mine.length)return'';
+  const mine=(s.totems||{})[me.pid]||[];if(!mine.length)return s.phase==='play'?`<p class="small dim" style="text-align:center">🗿 Totem cards cost ${costHtml(COST.totem)}: tap <b>Totem card</b> on your turn for a storm caller, golden idol, harvest, rope gang or tribute.</p>`:'';
   const myTurn=curPid(s)===me.pid&&s.phase==='play';
-  return`<div class="tcards">${mine.map((t,i)=>{const T=TOTEM[t.k];const ok=myTurn&&t.k!=='idol'&&!s.usedTotem&&t.t<s.turnNo&&(s.step==='main'||(s.step==='roll'&&t.k==='storm'));
+  return`<div class="panel"><b>🗿 Your totem cards</b><p class="small dim">Play one per turn (not the turn you bought it). Storm callers can be played before you roll.</p><div class="tcards">${mine.map((t,i)=>{const T=TOTEM[t.k];const ok=myTurn&&t.k!=='idol'&&!s.usedTotem&&t.t<s.turnNo&&(s.step==='main'||(s.step==='roll'&&t.k==='storm'));
     let extra='';if(ui.pick===i&&(t.k==='harvest'||t.k==='tribute')){extra=`<div class="pick" style="margin-top:6px">${RES.map(r=>`<button data-pr="${r}" class="${ui.picks.includes(r)&&t.k==='harvest'?'sel':''}"><span class="e">${RI[r]}</span>${t.k==='harvest'&&ui.picks.filter(x=>x===r).length>1?'×2':''}</button>`).join('')}</div><p class="small dim">${t.k==='harvest'?`Pick 2 (${ui.picks.length}/2)`:'Pick the resource'}</p>`}
-    return`<div class="tcard"><span class="ti">${T.i}</span><div class="tx"><b>${T.n}</b>${T.d}${t.k!=='idol'&&t.t>=s.turnNo?' <i>(new, play next turn)</i>':''}${extra}</div>${t.k!=='idol'?`<button class="sm" data-play="${i}" ${ok?'':'disabled'}>${ui.pick===i?'Cancel':'Play'}</button>`:''}</div>`}).join('')}</div>`;
+    return`<div class="tcard"><span class="ti">${T.i}</span><div class="tx"><b>${T.n}</b>${T.d}${t.k!=='idol'&&t.t>=s.turnNo?' <i>(new, play next turn)</i>':''}${extra}</div>${t.k!=='idol'?`<button class="sm" data-play="${i}" ${ok?'':'disabled'}>${ui.pick===i?'Cancel':'Play'}</button>`:''}</div>`}).join('')}</div></div>`;
 }
 function game(s){
   const pid=me.pid,h=(s.hands||{})[pid]||emptyHand(),mine=curPid(s)===pid,c=count(s,pid);
@@ -723,7 +737,7 @@ function game(s){
       if(s.step==='main'){
         const sp=V.some((_,v)=>hutOk(s,v,pid,false)),lp=V.some((_,v)=>lodgeOk(s,v,pid)),bp=E.some((_,e)=>bridgeOk(s,e,pid));
         const B=(k,icon,label,ok)=>`<button data-mode="${k}" class="${ui.mode===k?'on':''}" ${ok?'':'disabled'}><span class="bi">${icon}</span>${label}<span class="cost">${costHtml(COST[k])}</span></button>`;
-        html+=`<div class="build">${B('bridge','🌉','Bridge',afford(h,COST.bridge)&&bp&&c.bridge<LIMIT.bridge)}${B('hut','🛖','Hut',afford(h,COST.hut)&&sp&&c.hut<LIMIT.hut)}${B('lodge','🏯','Lodge',afford(h,COST.lodge)&&lp&&c.lodge<LIMIT.lodge)}<button id="totem" ${afford(h,COST.totem)&&s.deckLeft>0?'':'disabled'}><span class="bi">🗿</span>Totem<span class="cost">${costHtml(COST.totem)}</span></button></div>`;
+        html+=`<div class="build">${B('bridge','🌉','Bridge',afford(h,COST.bridge)&&bp&&c.bridge<LIMIT.bridge)}${B('hut','🛖','Hut',afford(h,COST.hut)&&sp&&c.hut<LIMIT.hut)}${B('lodge','🏯','Lodge',afford(h,COST.lodge)&&lp&&c.lodge<LIMIT.lodge)}<button id="totem" ${afford(h,COST.totem)&&s.deckLeft>0?'':'disabled'}><span class="bi">🗿</span>Totem card<span class="cost">${costHtml(COST.totem)}</span></button></div>`;
         if(ui.mode)html+=`<p class="small dim" style="text-align:center">Tap a glowing ${ui.mode==='bridge'?'edge':'corner'} on the map. <button class="ghost sm" id="cancelMode">Cancel</button></p>`;
         html+=ui.trade?tradePanel(s,h):'';
         html+=`<div class="acts">${ui.trade?'':'<button class="ghost" id="openTrade">🤝 Trade</button>'}<button class="coral" id="endTurn">End turn ➜</button></div>`;
@@ -751,7 +765,7 @@ function lobby(s){
   <div class="panel"><p>Table code <b class="code">${esc(code)}</b></p><p class="dim small">Friends open this page, tap Join and type the code. 2 to 5 players.</p>
   <div class="lob">${s.players.map(p=>`<div class="p"><span class="dot" style="background:${p.color}"></span><b>${esc(p.name)}${p.pid===me.pid?' (you)':''}${p.pid===s.host?' · host':''}</b>${(host&&p.pid!==me.pid)?`<button class="ghost sm" data-rm="${esc(p.pid)}">Remove</button>`:''}</div>`).join('')}</div>
   ${s.players.some(p=>p.pid===me.pid)?`<div class="row">${COLORS.map(c=>`<button class="sm" data-color="${c}" style="background:${c};flex:0 0 40px;min-height:36px" ${s.players.some(p=>p.color===c)?'disabled':''} aria-label="Pick colour"></button>`).join('')}</div>`:'<button id="joinThis">Join the game</button>'}
-  ${host?`<label>Points to win<select id="target">${[6,8,10,12].map(t=>`<option ${s.settings.target===t?'selected':''}>${t}</option>`).join('')}</select></label>
+  ${host?`<label>Island<select id="board"><option value="starter" ${(s.settings.board||'starter')==='starter'?'selected':''}>Starter island: set board, huts already placed</option><option value="random" ${s.settings.board==='random'?'selected':''}>Random island: new board, place your own huts</option></select></label><label>Points to win<select id="target">${[6,8,10,12].map(t=>`<option ${s.settings.target===t?'selected':''}>${t}</option>`).join('')}</select></label>
   <div class="row"><button class="ghost" id="addbot" ${s.players.length>=5?'disabled':''}>+ Computer player</button><button id="start" ${s.players.length>=2?'':'disabled'}>Start game</button></div>`:`<p class="dim small">First to ${s.settings.target} points wins. Waiting for the host to start…</p><button class="ghost" id="leave">Leave</button>`}
   </div>${hostTools(s)}${rules}`;
 }
@@ -785,6 +799,7 @@ function render(){
   if(f){const el=document.getElementById(f);if(el&&el.tagName==='INPUT'&&document.activeElement!==el)el.focus()}
   if(state&&state.rolls!==ui.lastRolls){ui.lastRolls=state.rolls;const g=state.gain&&state.gain[me.pid];if(g)toast('You got '+fmtRes(g));}
   if(state&&state.stole&&state.stole.from===me.pid&&state.log[0]!==ui.lastLog)toast(`${nameOf(state,state.stole.to)} pinched your ${RI[state.stole.r]||'card'}!`);
+  if(state){const mt=((state.totems||{})[me.pid]||[]).length;if(ui.lastT!=null&&mt>ui.lastT&&state.phase==='play'){const t=state.totems[me.pid][mt-1];toast(`You drew ${TOTEM[t.k].i} ${TOTEM[t.k].n}: ${TOTEM[t.k].d}`)}ui.lastT=mt}
   if(state)ui.lastLog=state.log&&state.log[0];
   const myTurn=state&&(state.phase==='play'||state.phase==='setup')&&curPid(state)===me.pid;
   if(myTurn&&!render.wasMine){try{navigator.vibrate&&navigator.vibrate(120)}catch(e){}}
@@ -841,7 +856,7 @@ app.addEventListener('click',e=>{
   if(b.id==='addbot'){addBot();return}
   if(b.id==='endTable'){if(b.dataset.sure!=='1'){b.dataset.sure='1';b.textContent='Tap again to end the game for everyone';setTimeout(()=>{if(b.isConnected){b.dataset.sure='';b.textContent='End table'}},4000);return}endTable();return}
 });
-app.addEventListener('change',e=>{if(e.target.id==='target')act('settings',{target:+e.target.value})});
+app.addEventListener('change',e=>{if(e.target.id==='target')act('settings',{target:+e.target.value});if(e.target.id==='board')act('settings',{board:e.target.value})});
 app.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.id==='jc')document.getElementById('join').click()});
 ready=true;
 (()=>{
