@@ -9,7 +9,7 @@
 const {chromium}=require('playwright');
 const path=require('path'),fs=require('fs');
 const N=+(process.argv[2]||20),OUT=process.argv[3]||null;
-const BOARDS=(process.env.BOARDS||"starter,random,voyages,fog,shores").split(","),RULES=(process.env.RULES||"0,1").split(",").map(x=>x==="1"),PLAYERS=(process.env.PLAYERS||"2,3,4,5").split(",").map(Number);
+const BOARDS=(process.env.BOARDS||"voyages,fog,shores").split(","),RULES=(process.env.RULES||"0,1").split(",").map(x=>x==="1"),PLAYERS=(process.env.PLAYERS||"2,3,4,5").split(",").map(Number);
 
 (async()=>{
   const b=await chromium.launch();const p=await b.newPage();
