@@ -207,6 +207,8 @@ function makeBoard(){
 }
 
 /* ---------- rules (pure: run on the host) ---------- */
+const BANK=19;
+const bankLeft=(g,r)=>g.bank?g.bank[r]:BANK-(g.order||[]).reduce((s,p)=>s+((g.hands[p]||{})[r]||0),0);
 const handTotal=h=>RES.reduce((s,r)=>s+(h[r]||0),0);
 const afford=(h,c)=>Object.entries(c).every(([r,n])=>(h[r]||0)>=n);
 const pay=(h,c)=>{for(const[r,n]of Object.entries(c))h[r]-=n};
@@ -238,20 +240,23 @@ function awards(g){
   for(const p of g.order)if(P[p]>=3&&(!l||P[p]>P[g.lord])&&g.lord!==p){g.lord=p;say(g,`${nameOf(g,p)} becomes Storm lord (+2)`)}
 }
 function vp(g,pid,hidden){const c=count(g,pid);let n=c.hut+2*c.lodge+(g.longest===pid?2:0)+(g.lord===pid?2:0);if(hidden)n+=(g.totems[pid]||[]).filter(t=>t.k==='idol').length;return n}
-function rate(g,pid,res){let r=g.ship===res?2:4;for(const k in g.huts){if(g.huts[k].p!==pid)continue;for(const d of g.docks||[]){if(E[d.e].a!=k&&E[d.e].b!=k)continue;if(d.t===res)r=Math.min(r,2);else if(d.t==='any')r=Math.min(r,3)}}return r}
+function rate(g,pid,res){let r=4;for(const k in g.huts){if(g.huts[k].p!==pid)continue;for(const d of g.docks||[]){if(E[d.e].a!=k&&E[d.e].b!=k)continue;if(d.t===res)r=Math.min(r,2);else if(d.t==='any')r=Math.min(r,3)}}return r}
 function say(g,t){g.log.unshift(t);if(g.log.length>40)g.log.length=40}
 function checkWin(g){if(g.phase!=='play')return;const p=curPid(g);if(vp(g,p,true)>=g.settings.target){g.phase='over';g.winner=p;say(g,`🏆 ${nameOf(g,p)} wins with ${vp(g,p,true)} points!`)}}
 function produce(g,n){
-  const gain={};
-  HEX.forEach((h,i)=>{const t=g.hexes[i];if(t.num!==n||i===g.storm)return;for(const v of h.v){const b=g.huts[v];if(!b)continue;const k=b.l?2:1;g.hands[b.p][t.res]+=k;(gain[b.p]=gain[b.p]||{})[t.res]=((gain[b.p]||{})[t.res]||0)+k}});
-  g.gain=gain;
+  const want={};
+  HEX.forEach((h,i)=>{const t=g.hexes[i];if(t.num!==n||i===g.storm)return;for(const v of h.v){const b=g.huts[v];if(!b)continue;const k=b.l?2:1;(want[b.p]=want[b.p]||{})[t.res]=((want[b.p]||{})[t.res]||0)+k}});
+  const gain={},short=[];
+  for(const r of RES){const who=Object.keys(want).filter(p=>want[p][r]);if(!who.length)continue;const tot=who.reduce((a,p)=>a+want[p][r],0),left=bankLeft(g,r);
+    if(tot>left){short.push(RI[r]);if(who.length>1)continue;want[who[0]][r]=left;if(!left)continue}
+    for(const p of who){g.hands[p][r]+=want[p][r];(gain[p]=gain[p]||{})[r]=want[p][r]}}
+  g.gain=gain;if(short.length)say(g,`🏦 The bank is short of ${short.join('')}, so not everyone gets paid`);
   const parts=Object.entries(gain).map(([p,o])=>nameOf(g,p)+' '+Object.entries(o).map(([r,k])=>RI[r]+(k>1?'×'+k:'')).join(''));
   say(g,`🎲 ${n}: `+(parts.length?parts.join(', '):'nothing grows'));
 }
 function stormVictims(g){const s=new Set();const tot=p=>g.counts?g.counts[p]:handTotal(g.hands[p]);for(const v of HEX[g.storm].v){const b=g.huts[v];if(b&&b.p!==curPid(g)&&tot(b.p)>0)s.add(b.p)}return[...s]}
 function steal(g,from){const h=g.hands[from],pool=[];for(const r of RES)for(let i=0;i<h[r];i++)pool.push(r);if(!pool.length)return;const r=pool[rnd(pool.length)];h[r]--;g.hands[curPid(g)][r]++;g.stole={from,to:curPid(g),r};say(g,`${nameOf(g,curPid(g))} pinched a card from ${nameOf(g,from)}`)}
 function afterStorm(g){const vs=stormVictims(g);if(vs.length===1){steal(g,vs[0]);g.step=g.back}else if(vs.length>1)g.step='steal';else g.step=g.back}
-function newShip(g){const o=RES.filter(r=>r!==g.ship);g.ship=o[rnd(o.length)]}
 
 function reduce(g,a){
   const pid=a.pid;
@@ -266,7 +271,7 @@ function reduce(g,a){
     case'color':{if(g.phase!=='lobby')return null;const p=g.players.find(p=>p.pid===pid);if(!p||!COLORS.includes(a.color)||g.players.some(q=>q.color===a.color))return null;p.color=a.color;return g}
     case'start':{
       if(pid!==g.host||g.phase!=='lobby'||g.players.length<2)return null;
-      Object.assign(g,{phase:'setup',order:shuf(g.players.map(p=>p.pid)),hexes:makeBoard(),huts:{},bridges:{},hands:{},totems:{},played:{},deck:DECK(),longest:null,lord:null,lens:{},offer:null,dice:null,rolls:0,free:0,turn:0,turnNo:0,step:null,winner:null,log:[],usedTotem:false,ship:RES[rnd(5)]});
+      Object.assign(g,{phase:'setup',order:shuf(g.players.map(p=>p.pid)),hexes:makeBoard(),huts:{},bridges:{},hands:{},totems:{},played:{},deck:DECK(),longest:null,lord:null,lens:{},offer:null,dice:null,rolls:0,free:0,turn:0,turnNo:0,step:null,winner:null,log:[],usedTotem:false,bids:[]});
       g.storm=g.hexes.findIndex(h=>h.res==='volcano');
       const dt=shuf(DOCK_TYPES.slice());g.docks=DOCK_EDGES.map((e,i)=>({e,t:dt[i]}));
       for(const p of g.order){g.hands[p]=emptyHand();g.totems[p]=[];g.played[p]=0}
@@ -323,6 +328,14 @@ function reduce(g,a){
       say(g,`🤝 ${nameOf(g,pid)} traded with ${nameOf(g,o.from)}: ${fmtRes(o.give)} for ${fmtRes(o.want)}`);g.offer=null;g.traded={a:pid,b:o.from};return g;
     }
     case'decline':{const o=g.offer;if(!o||o.id!==a.id||o.from===pid||o.no.includes(pid))return null;o.no.push(pid);return g}
+    case'bid':{
+      if(me||g.step!=='main')return null;
+      const gv={},wt={};let ng=0,nw=0;for(const r of RES){const x=Math.max(0,(a.give||{})[r]|0),y=Math.max(0,(a.want||{})[r]|0);if(x){gv[r]=x;ng+=x}if(y){wt[r]=y;nw+=y}if(x&&y)return null}
+      if(!ng||!nw||!afford(hand,gv))return null;
+      g.bids=(g.bids||[]).filter(b=>b.from!==pid);g.bids.push({id:++g.seq,from:pid,give:gv,want:wt});
+      say(g,`${nameOf(g,pid)} offers ${nameOf(g,curPid(g))} ${fmtRes(gv)} for ${fmtRes(wt)}`);return g;
+    }
+    case'unbid':{const n=(g.bids||[]).length;g.bids=(g.bids||[]).filter(b=>b.from!==pid);return g.bids.length===n?null:g}
   }
   if(!me)return null;
   const s=g.step;
@@ -344,7 +357,7 @@ function reduce(g,a){
     case'play':{
       if(!(s==='main'||(s==='roll'&&a.k==='storm'))||g.usedTotem)return null;
       const i=g.totems[pid].findIndex(t=>t.k===a.k&&t.t<g.turnNo);if(i<0||a.k==='idol')return null;
-      if(a.k==='harvest'){if(!RES.includes(a.r1)||!RES.includes(a.r2))return null;hand[a.r1]++;hand[a.r2]++;say(g,`🧺 ${nameOf(g,pid)} had a bumper harvest: ${RI[a.r1]}${RI[a.r2]}`)}
+      if(a.k==='harvest'){if(!RES.includes(a.r1)||!RES.includes(a.r2))return null;if(a.r1===a.r2?bankLeft(g,a.r1)<2:(bankLeft(g,a.r1)<1||bankLeft(g,a.r2)<1))return null;hand[a.r1]++;hand[a.r2]++;say(g,`🧺 ${nameOf(g,pid)} had a bumper harvest: ${RI[a.r1]}${RI[a.r2]}`)}
       else if(a.k==='tribute'){if(!RES.includes(a.r))return null;let n=0;for(const p of g.order)if(p!==pid){n+=g.hands[p][a.r];g.hands[p][a.r]=0}hand[a.r]+=n;say(g,`👑 ${nameOf(g,pid)} demands tribute: ${n}× ${RI[a.r]}`)}
       else if(a.k==='ropes'){g.free=Math.min(2,LIMIT.bridge-count(g,pid).bridge);say(g,`🪢 ${nameOf(g,pid)} hires a rope gang`)}
       else if(a.k==='storm'){g.played[pid]++;g.back=s;g.step='storm';say(g,`⛈️ ${nameOf(g,pid)} calls a storm`);awards(g)}
@@ -362,14 +375,21 @@ function reduce(g,a){
       awards(g);checkWin(g);return g;
     }
     case'totem':{if(!g.deck.length||!afford(hand,COST.totem))return null;pay(hand,COST.totem);const k=g.deck.pop();g.totems[pid].push({k,t:g.turnNo});g.newTotem=k;say(g,`🗿 ${nameOf(g,pid)} buys a totem`);checkWin(g);return g}
-    case'bank':{if(!RES.includes(a.give)||!RES.includes(a.get)||a.give===a.get)return null;const rt=rate(g,pid,a.give);if(hand[a.give]<rt)return null;hand[a.give]-=rt;hand[a.get]++;say(g,`${nameOf(g,pid)} trades ${rt}${RI[a.give]} → 1${RI[a.get]}${g.ship===a.give?' with the ship':''}`);return g}
+    case'bank':{if(!RES.includes(a.give)||!RES.includes(a.get)||a.give===a.get)return null;const rt=rate(g,pid,a.give);if(hand[a.give]<rt||bankLeft(g,a.get)<1)return null;hand[a.give]-=rt;hand[a.get]++;say(g,`${nameOf(g,pid)} trades ${rt}${RI[a.give]} → 1${RI[a.get]}`);return g}
     case'offer':{
       const gv={},wt={};let ng=0,nw=0;for(const r of RES){const x=Math.max(0,(a.give||{})[r]|0),y=Math.max(0,(a.want||{})[r]|0);if(x){gv[r]=x;ng+=x}if(y){wt[r]=y;nw+=y}if(x&&y)return null}
       if(!ng||!nw||!afford(hand,gv))return null;g.offer={id:++g.seq,from:pid,give:gv,want:wt,no:[],at:Date.now()};say(g,`${nameOf(g,pid)} offers ${fmtRes(gv)} for ${fmtRes(wt)}`);return g;
     }
     case'cancel':{if(!g.offer)return null;g.offer=null;return g}
+    case'take':{
+      const b=(g.bids||[]).find(x=>x.id===a.id);if(!b)return null;const bh=g.hands[b.from];
+      if(!afford(hand,b.want)||!afford(bh,b.give))return null;
+      pay(hand,b.want);pay(bh,b.give);for(const[r,k]of Object.entries(b.give))hand[r]+=k;for(const[r,k]of Object.entries(b.want))bh[r]+=k;
+      g.bids=g.bids.filter(x=>x.id!==b.id);say(g,`🤝 ${nameOf(g,pid)} took ${nameOf(g,b.from)}'s offer: ${fmtRes(b.give)} for ${fmtRes(b.want)}`);return g;
+    }
+    case'reject':{const b=(g.bids||[]).find(x=>x.id===a.id);if(!b)return null;g.bids=g.bids.filter(x=>x.id!==a.id);say(g,nameOf(g,pid)+' turns down '+nameOf(g,b.from)+"'s offer");return g}
     case'end':{
-      g.offer=null;g.free=0;g.usedTotem=false;g.turn=(g.turn+1)%g.order.length;g.turnNo++;g.step='roll';newShip(g);g.newTotem=null;g.dice=null;return g;
+      g.offer=null;g.free=0;g.usedTotem=false;g.turn=(g.turn+1)%g.order.length;g.turnNo++;g.step='roll';g.newTotem=null;g.bids=[];g.dice=null;return g;
     }
   }
   return null;
@@ -395,7 +415,7 @@ async function login(name,pin){
 }
 function viewFor(pid){
   const g=H.game;if(!g)return null;const v=clone(g);
-  delete v.deck;v.deckLeft=(g.deck||[]).length;
+  delete v.deck;v.deckLeft=(g.deck||[]).length;if(g.hands){v.bank={};for(const r of RES)v.bank[r]=bankLeft(g,r)}
   if(g.hands){v.counts={};v.tcount={};for(const p of g.order){v.counts[p]=handTotal(g.hands[p]);v.tcount[p]=g.totems[p].length}
     v.hands={};if(g.hands[pid])v.hands[pid]=g.hands[pid];
     if(g.phase!=='over'){v.totems={};if(g.totems[pid])v.totems[pid]=g.totems[pid];if(g.newTotem&&curPid(g)!==pid)v.newTotem='?'}
@@ -561,8 +581,8 @@ function botMove(g,pid){
   return{type:'end'};
 }
 let botBridges=0,botOffered=false,botTurnKey='';
-function botReply(g,pid){
-  const o=g.offer,h=g.hands[pid];if(!afford(h,o.want))return{type:'decline',id:o.id};
+function botReply(g,pid,bid){
+  const o=bid||g.offer,h=g.hands[pid];if(!afford(h,o.want))return{type:'decline',id:o.id};
   if(vp(g,o.from)>=g.settings.target-2)return{type:'decline',id:o.id};
   const cost=COST[botTarget(g,pid)];
   const giveOk=Object.entries(o.want).every(([r,k])=>h[r]-k>=(cost[r]||0));
@@ -579,6 +599,7 @@ function botJob(g){
   if(g.offer&&g.offer.from!==curPid(g)){}
   if(g.offer){for(const p of g.order)if(isBot(p)&&p!==g.offer.from&&!g.offer.no.includes(p))return{pid:p,d:900+Math.random()*900,go:()=>botReply(H.game,p)}}
   const p=curPid(g);if(!isBot(p))return null;
+  if(g.step==='main'&&(g.bids||[]).length){const b=g.bids[0];return{pid:p,d:1000,go:()=>{const r=botReply(H.game,p,{from:b.from,give:b.give,want:b.want,id:b.id});return{type:r.type==='accept'?'take':'reject',id:b.id}}}}
   if(g.offer&&g.offer.from===p){const wait=Math.max(400,7200-(Date.now()-g.offer.at));return{pid:p,d:wait,go:()=>botMove(H.game,p)}}
   return{pid:p,go:()=>botMove(H.game,p),d:g.step==='roll'?1100:900};
 }
@@ -603,7 +624,7 @@ const rules=`<details><summary>How to play</summary><ul>
 <li>On your go, roll two dice. Every tile with that number pays out to the huts on its corners (1 card) and lodges (2 cards).</li>
 <li>Build: bridge ${costHtml(COST.bridge)}, hut ${costHtml(COST.hut)} (1 point, two corners away from any other hut, on your bridge), lodge ${costHtml(COST.lodge)} (upgrade a hut, 2 points), totem ${costHtml(COST.totem)}.</li>
 <li>Roll a 7 and a storm hits: anyone holding more than 7 cards loses half, then the roller moves the storm ⛈️ onto a tile (it stops producing) and pinches a card from someone living there.</li>
-<li>Trade with other players by making an offer, or with the bank at 4 for 1. Build a hut or lodge on a dock (the little piers round the coast) and you trade at that dock's rate: 3 for 1 of anything, or 2 for 1 of the resource shown. Each turn a trading ship ⛵ also takes one resource at 2 for 1.</li>
+<li>Trade: on your turn, offer the table a deal or trade with the bank at 4 for 1. On someone else's turn you can send them an offer, and they choose whether to take it. The bank only holds 19 of each resource: if it can't pay everyone on a roll, nobody gets that resource (unless only one player is owed it, who then gets what's left). Build a hut or lodge on a dock (the little piers round the coast) and you trade at that dock's rate: 3 for 1 of anything, or 2 for 1 of the resource shown.</li>
 <li>Totems (25 in the deck): 14 storm callers, 5 golden idols (secret point each), 2 bumper harvests, 2 rope gangs, 2 tributes. Play one per turn, not the turn you buy it.</li>
 <li>Longest causeway (5+ bridges in a row) is worth 2 points, and so is Storm lord (3+ storm callers played, the most at the table). First to the target on their own turn wins.</li></ul></details>`;
 
@@ -698,10 +719,22 @@ function offerBox(s,h){
   const no=o.no.includes(me.pid);const can=afford(h,o.want);
   return`<div class="offer"><div class="what">${esc(nameOf(s,o.from))} offers ${fmtRes(o.give)} for your ${fmtRes(o.want)}</div>${no?'<p class="dim small">You said no thanks.</p>':`<div class="acts"><button id="acceptOffer" ${can?'':'disabled'}>${can?'Deal':"You don't have it"}</button><button class="ghost" id="declineOffer">No thanks</button></div>`}</div>`;
 }
+function bidPanel(s,h){
+  const cur=curPid(s),mineBid=(s.bids||[]).find(b=>b.from===me.pid);
+  if(mineBid)return`<div class="offer"><div class="what">You offered ${esc(nameOf(s,cur))} ${fmtRes(mineBid.give)} for ${fmtRes(mineBid.want)}</div><p class="dim small">Waiting for them to take it…</p><button class="ghost sm" id="unbid">Withdraw offer</button></div>`;
+  if(!ui.trade)return`<button class="ghost" id="openTrade">🤝 Make ${esc(nameOf(s,cur))} an offer</button>`;
+  const ok=RES.some(r=>ui.give[r])&&RES.some(r=>ui.want[r])&&afford(h,ui.give);
+  return`<div class="panel"><div class="top"><b>Offer to ${esc(nameOf(s,cur))}</b><button class="ghost sm" id="closeTrade">Close</button></div>
+  <div class="trows">${RES.map(r=>`<div class="tr"><span class="e">${RI[r]}</span><span class="small dim">give</span>${stepper('give',r,ui.give[r])}<span class="small dim">get</span>${stepper('want',r,ui.want[r])}</div>`).join('')}</div>
+  <button id="sendBid" ${ok?'':'disabled'}>Send offer</button></div>`;
+}
+function bidsBox(s,h){
+  return(s.bids||[]).map(b=>{const can=afford(h,b.want);return`<div class="offer"><div class="what">${esc(nameOf(s,b.from))} offers you ${fmtRes(b.give)} for your ${fmtRes(b.want)}</div><div class="acts"><button data-take="${b.id}" ${can?'':'disabled'}>${can?'Deal':"You don't have it"}</button><button class="ghost" data-reject="${b.id}">No thanks</button></div></div>`}).join('');
+}
 function tradePanel(s,h){
   const pid=me.pid;
-  const bank=RES.map(r=>{const rt=rate(s,pid,r);return`<button data-bg="${r}" class="${ui.bankGive===r?'sel':''}" ${h[r]>=rt?'':'disabled'}><span class="e">${RI[r]}</span>${rt}:1${s.ship===r?' ⛵':''}</button>`}).join('');
-  const get=ui.bankGive?`<p class="small dim">…and get one:</p><div class="pick">${RES.filter(r=>r!==ui.bankGive).map(r=>`<button data-bget="${r}"><span class="e">${RI[r]}</span>${RN[r]}</button>`).join('')}</div>`:'';
+  const bk=s.bank||{};const bank=RES.map(r=>{const rt=rate(s,pid,r);return`<button data-bg="${r}" class="${ui.bankGive===r?'sel':''}" ${h[r]>=rt?'':'disabled'}><span class="e">${RI[r]}</span>${rt}:1</button>`}).join('');
+  const get=ui.bankGive?`<p class="small dim">…and get one:</p><div class="pick">${RES.filter(r=>r!==ui.bankGive).map(r=>`<button data-bget="${r}" ${bk[r]>0?'':'disabled'}><span class="e">${RI[r]}</span>${bk[r]>0?RN[r]:'none left'}</button>`).join('')}</div>`:'';
   const offerOk=RES.some(r=>ui.give[r])&&RES.some(r=>ui.want[r])&&afford(h,ui.give)&&!s.offer;
   return`<div class="panel"><div class="top"><b>Trade</b><button class="ghost sm" id="closeTrade">Close</button></div>
   <p class="small dim">Bank: tap what to hand over.</p><div class="pick">${bank}</div>${get}
@@ -724,13 +757,15 @@ function game(s){
   html+=`<p class="status ${mine||(s.discard||{})[pid]?'me':''}">${statusLine(s)}</p>`;
   html+=`<div class="boardwrap">${boardSvg(s,{...targets(s),fresh})}</div>`;
   if(s.phase==='play')html+=awardsBar(s);
-  if(s.phase==='play')html+=`<div class="strip"><div class="dice ${fresh&&s.dice?'roll':''}">${s.dice?die(s.dice[0])+die(s.dice[1],true):'<span class="dim small">dice not rolled yet</span>'}</div><div class="ship">⛵ The trading ship takes <b>${RI[s.ship]} ${RN[s.ship]}</b> at 2 for 1 this turn</div></div>`;
+  if(s.phase==='play')html+=`<div class="strip"><div class="dice ${fresh&&s.dice?'roll':''}">${s.dice?die(s.dice[0])+die(s.dice[1],true):'<span class="dim small">dice not rolled yet</span>'}</div><div class="ship">🏦 Bank: ${RES.map(r=>`<span style="white-space:nowrap">${RI[r]}<b>${(s.bank||{})[r]??''}</b></span>`).join(' ')}</div></div>`;
   html+=myHand(s,h);
   if(s.phase==='play'){
     const need=(s.discard||{})[pid];
     if(s.step==='discard'&&need){const n=RES.reduce((a,r)=>a+(ui.dis[r]||0),0);
       html+=`<div class="panel"><b>⛈️ The storm hits! Drop ${need} cards.</b><div class="trows">${RES.map(r=>`<div class="tr"><span class="e">${RI[r]}</span><span>${RN[r]} <span class="dim small">(${h[r]})</span></span>${stepper('dis',r,ui.dis[r])}</div>`).join('')}</div><button id="discard" ${n===need?'':'disabled'}>Drop ${n}/${need}</button></div>`}
     html+=offerBox(s,h);
+    if(mine&&s.step==='main')html+=bidsBox(s,h);
+    if(!mine&&s.step==='main'&&(s.order||[]).includes(pid))html+=bidPanel(s,h);
     if(mine){
       if(s.step==='roll')html+=`<button id="roll" class="coral" style="min-height:58px;font-size:20px">🎲 Roll the dice</button>`;
       if(s.step==='steal')html+=`<div class="acts">${stormVictims(s).map(p=>`<button data-steal="${esc(p)}">${esc(nameOf(s,p))} (${s.counts[p]} cards)</button>`).join('')}</div>`;
@@ -803,7 +838,8 @@ function render(){
   if(state)ui.lastLog=state.log&&state.log[0];
   const myTurn=state&&(state.phase==='play'||state.phase==='setup')&&curPid(state)===me.pid;
   if(myTurn&&!render.wasMine){try{navigator.vibrate&&navigator.vibrate(120)}catch(e){}}
-  if(!myTurn||state.step!=='main'){ui.mode=null;ui.trade=false;ui.bankGive=null;ui.pick=null;ui.picks=[]}
+  const tk=state&&state.turnNo;if(!state||state.step!=='main'||tk!==ui.tradeTurn){ui.trade=false;ui.tradeTurn=tk}
+  if(!myTurn||state.step!=='main'){ui.mode=null;ui.bankGive=null;ui.pick=null;ui.picks=[]}
   if(!(state&&state.step==='discard'))ui.dis={};
   render.wasMine=myTurn;
 }
@@ -840,6 +876,10 @@ app.addEventListener('click',e=>{
   if(b.dataset.bg){ui.bankGive=ui.bankGive===b.dataset.bg?null:b.dataset.bg;render();return}
   if(b.dataset.bget){const g=ui.bankGive;ui.bankGive=null;return act('bank',{give:g,get:b.dataset.bget})}
   if(b.dataset.st){const o=ui[b.dataset.st],r=b.dataset.r;o[r]=Math.max(0,(o[r]||0)+(+b.dataset.d));if(b.dataset.st==='give'&&o[r])ui.want[r]=0;if(b.dataset.st==='want'&&o[r])ui.give[r]=0;render();return}
+  if(b.id==='sendBid'){act('bid',{give:ui.give,want:ui.want});ui.give={};ui.want={};ui.trade=false;return}
+  if(b.id==='unbid')return act('unbid');
+  if(b.dataset.take)return act('take',{id:+b.dataset.take});
+  if(b.dataset.reject)return act('reject',{id:+b.dataset.reject});
   if(b.id==='sendOffer'){act('offer',{give:ui.give,want:ui.want});ui.give={};ui.want={};return}
   if(b.id==='cancelOffer')return act('cancel');
   if(b.id==='acceptOffer')return act('accept',{id:state.offer.id});
@@ -867,7 +907,7 @@ ready=true;
   render();
 })();
 setInterval(()=>{if(isHost)render()},5000);
-window.__tb={H,reduce,hostApply,V,E,HEX,get state(){return state},me,addBot,act,botMove,botJob,ui,render,broadcast};
+window.__tb={H,reduce,hostApply,V,E,HEX,get state(){return state},me,addBot,act,botMove,botJob,ui,render,broadcast,produce};
 }
 </script>
 </body>
