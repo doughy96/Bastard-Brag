@@ -165,17 +165,18 @@ const clone=o=>JSON.parse(JSON.stringify(o));
 const RES=['wood','stone','fish','fruit','shell'];
 const RN={wood:'Timber',stone:'Stone',fish:'Fish',fruit:'Fruit',shell:'Shells'};
 const RI={wood:'🪵',stone:'🪨',fish:'🐟',fruit:'🥭',shell:'🐚'};
-const TILE={wood:{name:'Jungle',a:'#3aa45c',b:'#1d6b37',icon:'🌴'},stone:{name:'Cliffs',a:'#a7a29a',b:'#6a655e',icon:'🪨'},fish:{name:'Lagoon',a:'#38c9c4',b:'#16807f',icon:'🐟'},fruit:{name:'Orchard',a:'#f2b24a',b:'#c27918',icon:'🥭'},shell:{name:'Beach',a:'#f7e7b9',b:'#d6b874',icon:'🐚'},volcano:{name:'Volcano',a:'#6b4036',b:'#2e1a16',icon:'🌋'}};
-const COST={bridge:{wood:1,shell:1},hut:{wood:1,shell:1,fruit:1,fish:1},lodge:{fruit:2,stone:3},totem:{fish:1,fruit:1,stone:1}};
-const LIMIT={bridge:15,hut:5,lodge:4};
-const TOTEM={storm:{n:'Storm caller',i:'⛈️',d:'Move the storm and steal a card.'},idol:{n:'Golden idol',i:'🗿',d:'Worth 1 secret point. Kept, never played.'},harvest:{n:'Bumper harvest',i:'🧺',d:'Take any 2 resources.'},ropes:{n:'Rope gang',i:'🪢',d:'Build 2 bridges for free.'},tribute:{n:'Tribute',i:'👑',d:'Name a resource: everyone hands you all of theirs.'}};
+const TILE={wood:{name:'Jungle',a:'#3aa45c',b:'#1d6b37',icon:'🌴'},stone:{name:'Cliffs',a:'#a7a29a',b:'#6a655e',icon:'🪨'},fish:{name:'Lagoon',a:'#38c9c4',b:'#16807f',icon:'🐟'},fruit:{name:'Orchard',a:'#f2b24a',b:'#c27918',icon:'🥭'},shell:{name:'Beach',a:'#f7e7b9',b:'#d6b874',icon:'🐚'},volcano:{name:'Volcano',a:'#6b4036',b:'#2e1a16',icon:'🌋'},gold:{name:'Treasure cove',a:'#ffe27a',b:'#d49a12',icon:'💰'},sea:{name:'Open sea',a:'#0f5d7c',b:'#0b4660',icon:''}};
+const COST={bridge:{wood:1,shell:1},ship:{wood:1,fish:1},hut:{wood:1,shell:1,fruit:1,fish:1},lodge:{fruit:2,stone:3},totem:{fish:1,fruit:1,stone:1}};
+const LIMIT={bridge:15,ship:15,hut:5,lodge:4};
+const TOTEM={storm:{n:'Storm caller',i:'⛈️',d:'Move the storm and steal a card.'},idol:{n:'Golden idol',i:'🗿',d:'Worth 1 secret point. Kept, never played.'},harvest:{n:'Bumper harvest',i:'🧺',d:'Take any 2 resources.'},ropes:{n:'Rope gang',i:'🪢',d:'Build 2 bridges or canoes for free.'},tribute:{n:'Tribute',i:'👑',d:'Name a resource: everyone hands you all of theirs.'}};
 const DECK=()=>shuf([...Array(14).fill('storm'),...Array(5).fill('idol'),'harvest','harvest','ropes','ropes','tribute','tribute']);
 const COLORS=['#ff5d73','#3ec1ff','#ffd23f','#b07cff','#3ee08f'];
 const PIP={2:1,3:2,4:3,5:4,6:5,8:5,9:4,10:3,11:2,12:1};
 const S3=Math.sqrt(3),R=10;
-const HEX=[],V=[],E=[];
-(()=>{
-  for(let r=-2;r<=2;r++)for(let q=-2;q<=2;q++)if(Math.abs(q+r)<=2)HEX.push({q,r,x:S3*(q+r/2)*R,y:1.5*r*R,v:[],n:[]});
+let HEX=[],V=[],E=[];
+function buildGeo(rad){
+  const HEX=[],V=[],E=[];
+  for(let r=-rad;r<=rad;r++)for(let q=-rad;q<=rad;q++)if(Math.abs(q+r)<=rad)HEX.push({q,r,x:S3*(q+r/2)*R,y:1.5*r*R,v:[],n:[]});
   const vm={},em={};
   HEX.forEach((h,hi)=>{
     for(let i=0;i<6;i++){const a=Math.PI/180*(60*i-30),x=h.x+R*Math.cos(a),y=h.y+R*Math.sin(a),k=Math.round(x*10)+','+Math.round(y*10);
@@ -184,7 +185,13 @@ const HEX=[],V=[],E=[];
       let ei=em[k];if(ei==null){ei=em[k]=E.length;E.push({a,b,h:[]});V[a].adj.push(b);V[b].adj.push(a);V[a].e.push(ei);V[b].e.push(ei)}E[ei].h.push(hi)}
     HEX.forEach((o,oi)=>{const dq=o.q-h.q,dr=o.r-h.r;if(oi!==hi&&Math.abs(dq)<=1&&Math.abs(dr)<=1&&Math.abs(dq+dr)<=1)h.n.push(oi)});
   });
-})();
+  let x0=1e9,x1=-1e9,y0=1e9,y1=-1e9;for(const v of V){x0=Math.min(x0,v.x);x1=Math.max(x1,v.x);y0=Math.min(y0,v.y);y1=Math.max(y1,v.y)}
+  return{HEX,V,E,box:[x0-11,y0-9,x1-x0+22,y1-y0+18]};
+}
+const GEO={classic:buildGeo(2),voyages:buildGeo(3)};
+let BOX;
+function useMap(m){const G=GEO[m==='voyages'?'voyages':'classic'];HEX=G.HEX;V=G.V;E=G.E;BOX=G.box}
+useMap('classic');
 const coast=v=>V[v].h.length<3;
 const DOCK_EDGES=(()=>{const ce=E.map((e,i)=>i).filter(i=>E[i].h.length===1);const ang=i=>{const a=V[E[i].a],b=V[E[i].b];return Math.atan2((a.y+b.y)/2,(a.x+b.x)/2)};ce.sort((x,y)=>ang(x)-ang(y));const out=[];for(let k=0;k<9;k++)out.push(ce[Math.round(k*ce.length/9)%ce.length]);return out})();
 const DOCK_TYPES=['any','any','any','any','wood','stone','fish','fruit','shell'];
@@ -192,6 +199,35 @@ const DOCK_TYPES=['any','any','any','any','wood','stone','fish','fruit','shell']
 const STARTER={hexes:[['fruit',5],['shell',9],['fish',9],['stone',6],['fish',4],['fruit',11],['wood',3],['shell',4],['wood',3],['volcano',0],['fish',8],['shell',10],['fruit',5],['shell',6],['wood',11],['fruit',10],['stone',12],['wood',2],['stone',8]].map(([res,num])=>({res,num})),
   docks:['any','wood','any','stone','fish','any','fruit','shell','any'],
   spots:[33,1,43,38,14,25,12,41,29,31],bridges:[42,1,57,50,16,31,13,58,36,39]};
+const hexAt=(q,r)=>HEX.findIndex(h=>h.q===q&&h.r===r);
+const VOY=(()=>{useMap('voyages');
+  const home=[[-1,0],[0,0],[-2,0],[-1,1],[-1,-1],[0,-1],[-2,1],[-3,1],[-2,-1],[1,-1],[-1,-2]].map(([q,r])=>hexAt(q,r));
+  const islets=[[[2,-3],[3,-3],[3,-2]],[[3,0],[2,1],[1,2]],[[-2,3],[-3,3]]].map(l=>l.map(([q,r])=>hexAt(q,r)));
+  const isle={};home.forEach(i=>isle[i]=0);islets.forEach((l,k)=>l.forEach(i=>isle[i]=k+1));
+  const raider=hexAt(-3,0);
+  const ang=e=>{const a=V[E[e].a],b=V[E[e].b];return Math.atan2((a.y+b.y)/2,(a.x+b.x)/2+10)};
+  const coastE=E.map((_,i)=>i).filter(i=>E[i].h.length===2&&E[i].h.some(h=>isle[h]===0)&&E[i].h.some(h=>isle[h]==null)).sort((x,y)=>ang(x)-ang(y));
+  const docks=[0,1,2,3,4].map(k=>coastE[Math.round(k*coastE.length/5)%coastE.length]);
+  useMap('classic');return{home,islets,isle,raider,docks};})();
+function makeVoyages(){
+  useMap('voyages');
+  for(let t=0;t<2000;t++){
+    const hexes=HEX.map(()=>({res:'sea',num:0}));
+    const ht=shuf(['wood','wood','shell','shell','fruit','fruit','fish','fish','stone','stone']);
+    const hi=shuf(VOY.home.slice());hexes[hi[0]].res='volcano';hi.slice(1).forEach((i,k)=>hexes[i].res=ht[k]);
+    const it=shuf(['gold','gold','stone','stone','wood','fruit','fish','shell']);VOY.islets.flat().forEach((i,k)=>hexes[i].res=it[k]);
+    const nums=shuf([2,3,3,4,4,5,5,6,6,8,8,9,9,10,10,11,11,12]);hexes.forEach(h=>{if(h.res!=='sea'&&h.res!=='volcano')h.num=nums.pop()});
+    const hot=i=>hexes[i].num===6||hexes[i].num===8;
+    if(HEX.some((h,i)=>hot(i)&&h.n.some(hot)))continue;
+    if(VOY.islets.flat().some(i=>hexes[i].res==='gold'&&hot(i)))continue;
+    return hexes;
+  }
+}
+const isLand=(g,i)=>g.hexes[i]&&g.hexes[i].res!=='sea';
+const landV=(g,v)=>V[v].h.some(i=>isLand(g,i));
+const landE=(g,e)=>E[e].h.some(i=>isLand(g,i));
+const seaE=(g,e)=>E[e].h.some(i=>!isLand(g,i));
+const isleOf=(g,v)=>g.map==='voyages'?[...new Set(V[v].h.filter(i=>VOY.isle[i]!=null).map(i=>VOY.isle[i]))]:[0];
 function dockAt(g,v){let best=null;for(const d of g.docks||[]){if(E[d.e].a===v||E[d.e].b===v){if(d.t!=='any'||!best)best=d.t}}return best}
 const other=(e,v)=>E[e].a===v?E[e].b:E[e].a;
 function makeBoard(){
@@ -216,19 +252,30 @@ const emptyHand=()=>({wood:0,stone:0,fish:0,fruit:0,shell:0});
 const curPid=g=>g.phase==='setup'?g.setupSeq[g.setup.i]:g.order[g.turn];
 const nameOf=(g,pid)=>(g.players.find(p=>p.pid===pid)||{}).name||'?';
 const colorOf=(g,pid)=>(g.players.find(p=>p.pid===pid)||{}).color||'#fff';
-function count(g,pid){let hut=0,lodge=0,bridge=0;for(const k in g.huts){const h=g.huts[k];if(h.p===pid){h.l?lodge++:hut++}}for(const k in g.bridges)if(g.bridges[k]===pid)bridge++;return{hut,lodge,bridge}}
-function hutOk(g,v,pid,setup){if(g.huts[v])return false;for(const u of V[v].adj)if(g.huts[u])return false;if(setup)return true;return V[v].e.some(e=>g.bridges[e]===pid)}
+function count(g,pid){let hut=0,lodge=0,bridge=0,ship=0;for(const k in g.huts){const h=g.huts[k];if(h.p===pid){h.l?lodge++:hut++}}for(const k in g.bridges)if(g.bridges[k]===pid)bridge++;for(const k in g.ships||{})if(g.ships[k]===pid)ship++;return{hut,lodge,bridge,ship}}
+function hutOk(g,v,pid,setup){if(g.huts[v]||!landV(g,v))return false;for(const u of V[v].adj)if(g.huts[u])return false;if(setup)return g.map!=='voyages'||isleOf(g,v).includes(0);return V[v].e.some(e=>g.bridges[e]===pid||(g.ships||{})[e]===pid)}
 function bridgeOk(g,e,pid,fromV){
-  if(g.bridges[e]!=null)return false;const{a,b}=E[e];
+  if(g.bridges[e]!=null||(g.ships||{})[e]!=null||!landE(g,e))return false;const{a,b}=E[e];
   if(fromV!=null)return a===fromV||b===fromV;
   for(const v of[a,b]){const h=g.huts[v];if(h&&h.p===pid)return true;if(h)continue;if(V[v].e.some(x=>x!==e&&g.bridges[x]===pid))return true}
   return false;
 }
+function shipOk(g,e,pid,fromV,skip){
+  if(g.map!=='voyages'||g.bridges[e]!=null||((g.ships||{})[e]!=null&&e!==skip)||!seaE(g,e)||E[e].h.includes(g.raider))return false;const{a,b}=E[e];
+  if(fromV!=null)return a===fromV||b===fromV;
+  for(const v of[a,b]){const h=g.huts[v];if(h&&h.p===pid)return true;if(h)continue;if(V[v].e.some(x=>x!==e&&x!==skip&&(g.ships||{})[x]===pid))return true}
+  return false;
+}
+function openShip(g,e,pid){
+  if((g.ships||{})[e]!==pid||(g.shipTurn||{})[e]===g.turnNo||E[e].h.includes(g.raider))return false;
+  return[E[e].a,E[e].b].some(v=>!(g.huts[v]&&g.huts[v].p===pid)&&!V[v].e.some(x=>x!==e&&(g.ships[x]===pid||g.bridges[x]===pid)));
+}
 const lodgeOk=(g,v,pid)=>{const h=g.huts[v];return!!h&&h.p===pid&&!h.l};
 function longest(g,pid){
   let best=0;const used=new Set();
-  const dfs=(v,len)=>{if(len>best)best=len;const h=g.huts[v];if(len>0&&h&&h.p!==pid)return;for(const e of V[v].e){if(g.bridges[e]!==pid||used.has(e))continue;used.add(e);dfs(other(e,v),len+1);used.delete(e)}};
-  for(const k in g.bridges)if(g.bridges[k]===pid){dfs(E[k].a,0);dfs(E[k].b,0)}
+  const S=g.ships||{};const kind=e=>g.bridges[e]===pid?'b':S[e]===pid?'s':null;
+  const dfs=(v,len,last)=>{if(len>best)best=len;const h=g.huts[v];if(len>0&&h&&h.p!==pid)return;for(const e of V[v].e){const k=kind(e);if(!k||used.has(e))continue;if(last&&k!==last&&!(h&&h.p===pid))continue;used.add(e);dfs(other(e,v),len+1,k);used.delete(e)}};
+  for(const k of[...Object.keys(g.bridges),...Object.keys(S)])if(kind(+k)){dfs(E[k].a,0,null);dfs(E[k].b,0,null)}
   return best;
 }
 function awards(g){
@@ -239,42 +286,55 @@ function awards(g){
   const P=g.played,l=g.lord;
   for(const p of g.order)if(P[p]>=3&&(!l||P[p]>P[g.lord])&&g.lord!==p){g.lord=p;say(g,`${nameOf(g,p)} becomes Storm lord (+2)`)}
 }
-function vp(g,pid,hidden){const c=count(g,pid);let n=c.hut+2*c.lodge+(g.longest===pid?2:0)+(g.lord===pid?2:0);if(hidden)n+=(g.totems[pid]||[]).filter(t=>t.k==='idol').length;return n}
+function vp(g,pid,hidden){const c=count(g,pid);let n=c.hut+2*c.lodge+(g.longest===pid?2:0)+(g.lord===pid?2:0)+2*((g.isles||{})[pid]||[]).length;if(hidden)n+=(g.totems[pid]||[]).filter(t=>t.k==='idol').length;return n}
 function rate(g,pid,res){let r=4;for(const k in g.huts){if(g.huts[k].p!==pid)continue;for(const d of g.docks||[]){if(E[d.e].a!=k&&E[d.e].b!=k)continue;if(d.t===res)r=Math.min(r,2);else if(d.t==='any')r=Math.min(r,3)}}return r}
 function say(g,t){g.log.unshift(t);if(g.log.length>40)g.log.length=40}
 function checkWin(g){if(g.phase!=='play')return;const p=curPid(g);if(vp(g,p,true)>=g.settings.target){g.phase='over';g.winner=p;say(g,`🏆 ${nameOf(g,p)} wins with ${vp(g,p,true)} points!`)}}
 function produce(g,n){
   const want={};
-  HEX.forEach((h,i)=>{const t=g.hexes[i];if(t.num!==n||i===g.storm)return;for(const v of h.v){const b=g.huts[v];if(!b)continue;const k=b.l?2:1;(want[b.p]=want[b.p]||{})[t.res]=((want[b.p]||{})[t.res]||0)+k}});
+  g.goldPick={};
+  HEX.forEach((h,i)=>{const t=g.hexes[i];if(t.num!==n||i===g.storm)return;for(const v of h.v){const b=g.huts[v];if(!b)continue;const k=b.l?2:1;if(t.res==='gold'){g.goldPick[b.p]=(g.goldPick[b.p]||0)+k;continue}(want[b.p]=want[b.p]||{})[t.res]=((want[b.p]||{})[t.res]||0)+k}});
   const gain={},short=[];
   for(const r of RES){const who=Object.keys(want).filter(p=>want[p][r]);if(!who.length)continue;const tot=who.reduce((a,p)=>a+want[p][r],0),left=bankLeft(g,r);
     if(tot>left){short.push(RI[r]);if(who.length>1)continue;want[who[0]][r]=left;if(!left)continue}
     for(const p of who){g.hands[p][r]+=want[p][r];(gain[p]=gain[p]||{})[r]=want[p][r]}}
   g.gain=gain;if(short.length)say(g,`🏦 The bank is short of ${short.join('')}, so not everyone gets paid`);
   const parts=Object.entries(gain).map(([p,o])=>nameOf(g,p)+' '+Object.entries(o).map(([r,k])=>RI[r]+(k>1?'×'+k:'')).join(''));
-  say(g,`🎲 ${n}: `+(parts.length?parts.join(', '):'nothing grows'));
+  const gp=Object.keys(g.goldPick);
+  say(g,`🎲 ${n}: `+(parts.length?parts.join(', '):(gp.length?'':'nothing grows'))+(gp.length?(parts.length?', ':'')+gp.map(p=>nameOf(g,p)+' 💰×'+g.goldPick[p]).join(', '):''));
 }
-function stormVictims(g){const s=new Set();const tot=p=>g.counts?g.counts[p]:handTotal(g.hands[p]);for(const v of HEX[g.storm].v){const b=g.huts[v];if(b&&b.p!==curPid(g)&&tot(b.p)>0)s.add(b.p)}return[...s]}
+function stormVictims(g){const s=new Set();const tot=p=>g.counts?g.counts[p]:handTotal(g.hands[p]);if(g.moved==='raider'){for(const e in g.ships||{})if(E[e].h.includes(g.raider)){const p=g.ships[e];if(p!==curPid(g)&&tot(p)>0)s.add(p)}return[...s]}for(const v of HEX[g.storm].v){const b=g.huts[v];if(b&&b.p!==curPid(g)&&tot(b.p)>0)s.add(b.p)}return[...s]}
 function steal(g,from){const h=g.hands[from],pool=[];for(const r of RES)for(let i=0;i<h[r];i++)pool.push(r);if(!pool.length)return;const r=pool[rnd(pool.length)];h[r]--;g.hands[curPid(g)][r]++;g.stole={from,to:curPid(g),r};say(g,`${nameOf(g,curPid(g))} pinched a card from ${nameOf(g,from)}`)}
-function afterStorm(g){const vs=stormVictims(g);if(vs.length===1){steal(g,vs[0]);g.step=g.back}else if(vs.length>1)g.step='steal';else g.step=g.back}
+function afterStorm(g){const vs=stormVictims(g);g.stealKind=g.moved;if(vs.length===1){steal(g,vs[0]);g.step=g.back}else if(vs.length>1)g.step='steal';else g.step=g.back}
 
 function reduce(g,a){
   const pid=a.pid;
   if(a.type==='create')return{v:1,code:a.code,host:pid,phase:'lobby',players:[],settings:{target:10,board:'starter'},log:[],seq:0,games:0};
   if(!g)return null;
+  useMap(g.map);
   g=clone(g);g.gain=null;g.stole=null;g.fresh=null;g.traded=null;
   const inGame=g.order&&g.order.includes(pid);
   switch(a.type){
     case'join':{if(g.phase!=='lobby'||g.players.some(p=>p.pid===pid)||g.players.length>=5)return null;const used=g.players.map(p=>p.color);g.players.push({pid,name:a.name||pid,color:COLORS.find(c=>!used.includes(c))});return g}
     case'remove':{if(g.phase!=='lobby')return null;if(pid!==g.host&&a.target!==pid)return null;g.players=g.players.filter(p=>p.pid!==a.target);return g}
-    case'settings':{if(pid!==g.host||g.phase!=='lobby')return null;const t=+a.target;if([6,8,10,12].includes(t))g.settings.target=t;if(a.board==='starter'||a.board==='random')g.settings.board=a.board;return g}
+    case'settings':{if(pid!==g.host||g.phase!=='lobby')return null;const t=+a.target;if([6,8,10,12].includes(t))g.settings.target=t;if(['starter','random','voyages'].includes(a.board)){const was=g.settings.board;g.settings.board=a.board;if(a.board==='voyages'&&g.settings.target===10)g.settings.target=12;if(was==='voyages'&&a.board!=='voyages'&&g.settings.target===12)g.settings.target=10}return g}
     case'color':{if(g.phase!=='lobby')return null;const p=g.players.find(p=>p.pid===pid);if(!p||!COLORS.includes(a.color)||g.players.some(q=>q.color===a.color))return null;p.color=a.color;return g}
     case'start':{
       if(pid!==g.host||g.phase!=='lobby'||g.players.length<2)return null;
+      useMap('classic');
       Object.assign(g,{phase:'setup',order:shuf(g.players.map(p=>p.pid)),hexes:makeBoard(),huts:{},bridges:{},hands:{},totems:{},played:{},deck:DECK(),longest:null,lord:null,lens:{},offer:null,dice:null,rolls:0,free:0,turn:0,turnNo:0,step:null,winner:null,log:[],usedTotem:false,bids:[]});
       g.storm=g.hexes.findIndex(h=>h.res==='volcano');
       const dt=shuf(DOCK_TYPES.slice());g.docks=DOCK_EDGES.map((e,i)=>({e,t:dt[i]}));
       for(const p of g.order){g.hands[p]=emptyHand();g.totems[p]=[];g.played[p]=0}
+      g.map='classic';g.ships={};g.shipTurn={};g.isles={};g.raider=-1;g.moved=null;
+      if(g.settings.board==='voyages'){
+        g.map='voyages';useMap('voyages');g.hexes=makeVoyages();g.storm=g.hexes.findIndex(h=>h.res==='volcano');g.raider=VOY.raider;
+        const dt=shuf(['wood','stone','fish','fruit','shell']);g.docks=VOY.docks.map((e,i)=>({e,t:i<3?'any':dt[i]}));
+        for(const p of g.order)g.isles[p]=[];
+        g.setupSeq=[...g.order,...g.order.slice().reverse()];g.setup={i:0,need:'hut',last:null};
+        say(g,'Voyages! Settle the home island first: everyone places a hut and a bridge or canoe, then again in reverse order.');
+        return g;
+      }
       if((g.settings.board||'starter')==='starter'){
         g.hexes=clone(STARTER.hexes);g.storm=9;g.docks=DOCK_EDGES.map((e,i)=>({e,t:STARTER.docks[i]}));
         const n=g.order.length;
@@ -298,13 +358,15 @@ function reduce(g,a){
     if(a.type==='build'&&a.kind==='hut'&&g.setup.need==='hut'){
       const v=+a.at;if(!(v>=0&&v<V.length)||!hutOk(g,v,pid,true))return null;
       g.huts[v]={p:pid};g.setup.last=v;g.setup.need='bridge';g.fresh={v};
-      if(g.setup.i>=g.order.length){const got=[];for(const hi of V[v].h){const t=g.hexes[hi];if(t.res!=='volcano'){g.hands[pid][t.res]++;got.push(RI[t.res])}}say(g,`${nameOf(g,pid)} settles in and gets ${got.join('')||'nothing'}`)}
+      if(g.setup.i>=g.order.length){const got=[];for(const hi of V[v].h){const t=g.hexes[hi];if(RES.includes(t.res)){g.hands[pid][t.res]++;got.push(RI[t.res])}}say(g,`${nameOf(g,pid)} settles in and gets ${got.join('')||'nothing'}`)}
       else say(g,`${nameOf(g,pid)} builds a hut`);
       return g;
     }
-    if(a.type==='build'&&a.kind==='bridge'&&g.setup.need==='bridge'){
-      const e=+a.at;if(!(e>=0&&e<E.length)||!bridgeOk(g,e,pid,g.setup.last))return null;
-      g.bridges[e]=pid;g.fresh={e};g.setup.i++;g.setup.need='hut';g.setup.last=null;
+    if(a.type==='build'&&(a.kind==='bridge'||a.kind==='ship')&&g.setup.need==='bridge'){
+      const e=+a.at;if(!(e>=0&&e<E.length))return null;
+      if(a.kind==='ship'){if(!shipOk(g,e,pid,g.setup.last))return null;g.ships[e]=pid;g.shipTurn[e]=0}
+      else{if(!bridgeOk(g,e,pid,g.setup.last))return null;g.bridges[e]=pid}
+      g.fresh={e};g.setup.i++;g.setup.need='hut';g.setup.last=null;
       if(g.setup.i>=g.setupSeq.length){awards(g);g.phase='play';g.turn=0;g.turnNo=1;g.step='roll';say(g,`Islands settled! ${nameOf(g,g.order[0])} rolls first.`)}
       return g;
     }
@@ -319,6 +381,14 @@ function reduce(g,a){
       if(n!==need)return null;for(const r of RES)hand[r]-=Math.max(0,gv[r]|0);
       delete g.discard[pid];say(g,`${nameOf(g,pid)} lost ${need} cards to the storm`);
       if(!Object.keys(g.discard).length){g.step='storm'}
+      return g;
+    }
+    case'gold':{
+      const need=(g.goldPick||{})[pid];if(!need||g.step!=='gold')return null;
+      const gv=a.pick||{};let n=0;for(const r of RES){const k=Math.max(0,gv[r]|0);if(k>bankLeft(g,r))return null;n+=k}
+      if(n!==Math.min(need,RES.reduce((a,r)=>a+bankLeft(g,r),0)))return null;for(const r of RES)hand[r]+=Math.max(0,gv[r]|0);
+      delete g.goldPick[pid];say(g,`💰 ${nameOf(g,pid)} digs up ${fmtRes(Object.fromEntries(Object.entries(gv).filter(([,k])=>k>0)))}`);
+      if(!Object.keys(g.goldPick).length)g.step='main';
       return g;
     }
     case'accept':{
@@ -346,20 +416,21 @@ function reduce(g,a){
       if(n===7){
         say(g,`🎲 7! A storm rolls in.`);g.discard={};for(const p of g.order){const t=handTotal(g.hands[p]);if(t>7)g.discard[p]=Math.floor(t/2)}
         g.back='main';g.step=Object.keys(g.discard).length?'discard':'storm';
-      }else{produce(g,n);g.step='main'}
+      }else{produce(g,n);g.step=Object.keys(g.goldPick||{}).length?'gold':'main'}
       return g;
     }
     case'storm':{
-      if(s!=='storm')return null;const h=+a.hex;if(!(h>=0&&h<HEX.length)||h===g.storm)return null;
-      g.storm=h;say(g,`⛈️ ${nameOf(g,pid)} sends the storm to a ${TILE[g.hexes[h].res].name.toLowerCase()}${g.hexes[h].num?' ('+g.hexes[h].num+')':''}`);afterStorm(g);return g;
+      if(s!=='storm')return null;const h=+a.hex;if(!(h>=0&&h<HEX.length)||h===g.storm||h===g.raider)return null;
+      if(!isLand(g,h)){g.raider=h;g.moved='raider';say(g,`🏴‍☠️ ${nameOf(g,pid)} sends the raider out to sea`);afterStorm(g);g.moved=null;return g}
+      g.moved=null;g.storm=h;say(g,`⛈️ ${nameOf(g,pid)} sends the storm to a ${TILE[g.hexes[h].res].name.toLowerCase()}${g.hexes[h].num?' ('+g.hexes[h].num+')':''}`);afterStorm(g);return g;
     }
-    case'steal':{if(s!=='steal'||!stormVictims(g).includes(a.target))return null;steal(g,a.target);g.step=g.back;return g}
+    case'steal':{g.moved=g.stealKind;if(s!=='steal'||!stormVictims(g).includes(a.target)){g.moved=null;return null}g.moved=null;steal(g,a.target);g.step=g.back;return g}
     case'play':{
       if(!(s==='main'||(s==='roll'&&a.k==='storm'))||g.usedTotem)return null;
       const i=g.totems[pid].findIndex(t=>t.k===a.k&&t.t<g.turnNo);if(i<0||a.k==='idol')return null;
       if(a.k==='harvest'){if(!RES.includes(a.r1)||!RES.includes(a.r2))return null;if(a.r1===a.r2?bankLeft(g,a.r1)<2:(bankLeft(g,a.r1)<1||bankLeft(g,a.r2)<1))return null;hand[a.r1]++;hand[a.r2]++;say(g,`🧺 ${nameOf(g,pid)} had a bumper harvest: ${RI[a.r1]}${RI[a.r2]}`)}
       else if(a.k==='tribute'){if(!RES.includes(a.r))return null;let n=0;for(const p of g.order)if(p!==pid){n+=g.hands[p][a.r];g.hands[p][a.r]=0}hand[a.r]+=n;say(g,`👑 ${nameOf(g,pid)} demands tribute: ${n}× ${RI[a.r]}`)}
-      else if(a.k==='ropes'){g.free=Math.min(2,LIMIT.bridge-count(g,pid).bridge);say(g,`🪢 ${nameOf(g,pid)} hires a rope gang`)}
+      else if(a.k==='ropes'){g.free=2;say(g,`🪢 ${nameOf(g,pid)} hires a rope gang`)}
       else if(a.k==='storm'){g.played[pid]++;g.back=s;g.step='storm';say(g,`⛈️ ${nameOf(g,pid)} calls a storm`);awards(g)}
       g.totems[pid].splice(i,1);g.usedTotem=true;checkWin(g);return g;
     }
@@ -369,7 +440,9 @@ function reduce(g,a){
     case'build':{
       const k=a.kind,c=count(g,pid);
       if(k==='bridge'){const e=+a.at;if(!(e>=0&&e<E.length)||!bridgeOk(g,e,pid)||c.bridge>=LIMIT.bridge)return null;if(g.free>0)g.free--;else{if(!afford(hand,COST.bridge))return null;pay(hand,COST.bridge)}g.bridges[e]=pid;g.fresh={e};}
-      else if(k==='hut'){const v=+a.at;if(!(v>=0&&v<V.length)||!hutOk(g,v,pid,false)||c.hut>=LIMIT.hut||!afford(hand,COST.hut))return null;pay(hand,COST.hut);g.huts[v]={p:pid};g.fresh={v};say(g,`🛖 ${nameOf(g,pid)} builds a hut`)}
+      else if(k==='ship'){const e=+a.at;if(!(e>=0&&e<E.length)||!shipOk(g,e,pid)||c.ship>=LIMIT.ship)return null;if(g.free>0)g.free--;else{if(!afford(hand,COST.ship))return null;pay(hand,COST.ship)}g.ships[e]=pid;g.shipTurn[e]=g.turnNo;g.fresh={e};say(g,`🛶 ${nameOf(g,pid)} launches a canoe`)}
+      else if(k==='hut'){const v=+a.at;if(!(v>=0&&v<V.length)||!hutOk(g,v,pid,false)||c.hut>=LIMIT.hut||!afford(hand,COST.hut))return null;pay(hand,COST.hut);g.huts[v]={p:pid};g.fresh={v};say(g,`🛖 ${nameOf(g,pid)} builds a hut`);
+        if(g.map==='voyages'){g.isles[pid]=g.isles[pid]||[];for(const il of isleOf(g,v))if(il!==0&&!g.isles[pid].includes(il)){g.isles[pid].push(il);say(g,`🏝️ ${nameOf(g,pid)} settles a new island (+2)`)}}}
       else if(k==='lodge'){const v=+a.at;if(!(v>=0&&v<V.length)||!lodgeOk(g,v,pid)||c.lodge>=LIMIT.lodge||!afford(hand,COST.lodge))return null;pay(hand,COST.lodge);g.huts[v].l=1;g.fresh={v};say(g,`🏯 ${nameOf(g,pid)} upgrades to a lodge`)}
       else return null;
       awards(g);checkWin(g);return g;
@@ -381,6 +454,10 @@ function reduce(g,a){
       if(!ng||!nw||!afford(hand,gv))return null;g.offer={id:++g.seq,from:pid,give:gv,want:wt,no:[],at:Date.now()};say(g,`${nameOf(g,pid)} offers ${fmtRes(gv)} for ${fmtRes(wt)}`);return g;
     }
     case'cancel':{if(!g.offer)return null;g.offer=null;return g}
+    case'move':{
+      if(g.movedShip)return null;const f=+a.from,t=+a.to;if(!openShip(g,f,pid)||t===f||!shipOk(g,t,pid,null,f))return null;
+      delete g.ships[f];delete g.shipTurn[f];g.ships[t]=pid;g.shipTurn[t]=g.turnNo;g.movedShip=true;g.fresh={e:t};awards(g);say(g,`🛶 ${nameOf(g,pid)} paddles a canoe to a new spot`);return g;
+    }
     case'take':{
       const b=(g.bids||[]).find(x=>x.id===a.id);if(!b)return null;const bh=g.hands[b.from];
       if(!afford(hand,b.want)||!afford(bh,b.give))return null;
@@ -389,7 +466,7 @@ function reduce(g,a){
     }
     case'reject':{const b=(g.bids||[]).find(x=>x.id===a.id);if(!b)return null;g.bids=g.bids.filter(x=>x.id!==a.id);say(g,nameOf(g,pid)+' turns down '+nameOf(g,b.from)+"'s offer");return g}
     case'end':{
-      g.offer=null;g.free=0;g.usedTotem=false;g.turn=(g.turn+1)%g.order.length;g.turnNo++;g.step='roll';g.newTotem=null;g.bids=[];g.dice=null;return g;
+      g.offer=null;g.free=0;g.usedTotem=false;g.turn=(g.turn+1)%g.order.length;g.turnNo++;g.step='roll';g.newTotem=null;g.bids=[];g.movedShip=false;g.dice=null;return g;
     }
   }
   return null;
@@ -533,11 +610,24 @@ function addBot(){
   const used=new Set(g.players.map(p=>p.pid));let i=1;while(used.has('bot-'+i))i++;
   hostApply({pid:'bot-'+i,type:'join',name:BOT_NAMES[(i-1)%BOT_NAMES.length]});
 }
-function produces(g,pid){const s=new Set();for(const k in g.huts)if(g.huts[k].p===pid)for(const h of V[k].h)if(g.hexes[h].res!=='volcano')s.add(g.hexes[h].res);return s}
-function vScore(g,v,pid){const have=produces(g,pid),seen=new Set();let s=0;for(const h of V[v].h){const t=g.hexes[h];if(t.res==='volcano')continue;const p=h===g.storm?PIP[t.num]*0.3:PIP[t.num];s+=p*(t.res==='fruit'||t.res==='wood'?1.1:1);if(!have.has(t.res)&&!seen.has(t.res))s+=1.6;seen.add(t.res)}const dk=dockAt(g,v);if(dk==='any')s+=1;else if(dk&&produces(g,pid).has(dk))s+=1.5;else if(dk)s+=0.6;return s}
+function produces(g,pid){const s=new Set();for(const k in g.huts)if(g.huts[k].p===pid)for(const h of V[k].h)if(RES.includes(g.hexes[h].res))s.add(g.hexes[h].res);return s}
+function vScore(g,v,pid){const have=produces(g,pid),seen=new Set();let s=0;for(const h of V[v].h){const t=g.hexes[h];if(!t.num)continue;if(t.res==='gold'){s+=PIP[t.num]*1.3;continue}const p=h===g.storm?PIP[t.num]*0.3:PIP[t.num];s+=p*(t.res==='fruit'||t.res==='wood'?1.1:1);if(!have.has(t.res)&&!seen.has(t.res))s+=1.6;seen.add(t.res)}const dk=dockAt(g,v);if(dk==='any')s+=1;else if(dk&&produces(g,pid).has(dk))s+=1.5;else if(dk)s+=0.6;return s}
 function botTarget(g,pid){const h=g.hands[pid],c=count(g,pid);const spots=V.map((_,v)=>v).filter(v=>hutOk(g,v,pid,false));
   if(c.hut>0&&c.lodge<LIMIT.lodge&&(h.stone>=2||!spots.length))return'lodge';if(spots.length&&c.hut<LIMIT.hut)return'hut';if(c.hut>0&&c.lodge<LIMIT.lodge)return'lodge';return'totem'}
 function missing(h,cost){const m={};for(const[r,n]of Object.entries(cost))if((h[r]||0)<n)m[r]=n-(h[r]||0);return m}
+function bestRoute(g,pid,fromV,kinds){
+  // pick a bridge or canoe edge that heads toward the best free hut spot (new islands count extra)
+  let best=null,bs=-1;const owned=v=>(g.huts[v]&&g.huts[v].p===pid)||V[v].e.some(x=>g.bridges[x]===pid||(g.ships||{})[x]===pid);
+  const bonus=v=>g.map==='voyages'&&isleOf(g,v).some(il=>il!==0&&!((g.isles||{})[pid]||[]).includes(il))?7:0;
+  for(const kind of kinds||['bridge','ship'])E.forEach((_,e)=>{
+    const ok=kind==='bridge'?bridgeOk(g,e,pid,fromV):shipOk(g,e,pid,fromV);if(!ok)return;
+    const a=E[e].a,b=E[e].b,o=fromV!=null?other(e,fromV):(owned(a)?b:a);
+    const seen=new Set([a,b]);let fr=[o],sc=0;
+    for(let d=0;d<8&&fr.length;d++){const nx=[];for(const v of fr){if(hutOk(g,v,pid,true)&&landV(g,v))sc=Math.max(sc,(vScore(g,v,pid)+bonus(v))*Math.pow(0.8,d));
+      for(const x of V[v].e){if(g.bridges[x]!=null||(g.ships||{})[x]!=null)continue;if(kind==='bridge'?!landE(g,x):!seaE(g,x))continue;const u=other(x,v);if(!seen.has(u)){seen.add(u);nx.push(u)}}}fr=nx}
+    sc+=Math.random()*0.5;if(sc>bs){bs=sc;best={kind,e}}});
+  return best;
+}
 function bestBridge(g,pid,fromV){
   let best=null,bs=-1;
   E.forEach((_,e)=>{if(!bridgeOk(g,e,pid,fromV))return;const a=E[e].a,b=E[e].b;const mine=v=>(g.huts[v]&&g.huts[v].p===pid)||V[v].e.some(x=>g.bridges[x]===pid);const o=fromV!=null?other(e,fromV):(mine(a)?b:a);
@@ -548,18 +638,18 @@ function botMove(g,pid){
   const h=g.hands[pid],c=count(g,pid);
   if(g.phase==='setup'){
     if(g.setup.need==='hut'){let bv=null,bs=-1;V.forEach((_,v)=>{if(!hutOk(g,v,pid,true))return;const s=vScore(g,v,pid)+Math.random()*0.6;if(s>bs){bs=s;bv=v}});return{type:'build',kind:'hut',at:bv}}
-    return{type:'build',kind:'bridge',at:bestBridge(g,pid,g.setup.last)};
+    const r=bestRoute(g,pid,g.setup.last);return r?{type:'build',kind:r.kind,at:r.e}:{type:'build',kind:'bridge',at:bestBridge(g,pid,g.setup.last)};
   }
   const s=g.step;
   const myTotems=(g.totems[pid]||[]).filter(t=>t.t<g.turnNo&&t.k!=='idol');
   const stormOnMe=HEX[g.storm].v.some(v=>g.huts[v]&&g.huts[v].p===pid);
   if(s==='roll'){if(stormOnMe&&!g.usedTotem&&myTotems.some(t=>t.k==='storm'))return{type:'play',k:'storm'};return{type:'roll'}}
-  if(s==='storm'){let bh=null,bs=-99;HEX.forEach((_,i)=>{if(i===g.storm)return;const t=g.hexes[i];let sc=0;for(const v of HEX[i].v){const b=g.huts[v];if(!b)continue;if(b.p===pid){sc-=20;continue}sc+=(b.l?2:1)*(PIP[t.num]||0)*(1+vp(g,b.p)/5)+(handTotal(g.hands[b.p])>0?1:0)}sc+=Math.random();if(sc>bs){bs=sc;bh=i}});return{type:'storm',hex:bh}}
+  if(s==='storm'){let bh=null,bs=-99;HEX.forEach((_,i)=>{if(i===g.storm||!isLand(g,i))return;const t=g.hexes[i];let sc=0;for(const v of HEX[i].v){const b=g.huts[v];if(!b)continue;if(b.p===pid){sc-=20;continue}sc+=(b.l?2:1)*(PIP[t.num]||0)*(1+vp(g,b.p)/5)+(handTotal(g.hands[b.p])>0?1:0)}sc+=Math.random();if(sc>bs){bs=sc;bh=i}});return{type:'storm',hex:bh}}
   if(s==='steal'){const vs=stormVictims(g).sort((a,b)=>vp(g,b)-vp(g,a)||handTotal(g.hands[b])-handTotal(g.hands[a]));return{type:'steal',target:vs[0]}}
   if(s!=='main')return null;
   if(g.offer&&g.offer.from===pid){if(Date.now()-g.offer.at>7000||g.offer.no.length>=g.order.length-1)return{type:'cancel'};return null}
   // free bridges
-  if(g.free>0){const e=bestBridge(g,pid);if(e!=null)return{type:'build',kind:'bridge',at:e};return{type:'end'}}
+  if(g.free>0){const r=bestRoute(g,pid);if(r)return{type:'build',kind:r.kind,at:r.e};return{type:'end'}}
   if(afford(h,COST.lodge)&&c.lodge<LIMIT.lodge){let bv=null,bs=-1;for(const k in g.huts)if(lodgeOk(g,+k,pid)){const sc=vScore(g,+k,pid);if(sc>bs){bs=sc;bv=+k}}if(bv!=null)return{type:'build',kind:'lodge',at:bv}}
   const spots=V.map((_,v)=>v).filter(v=>hutOk(g,v,pid,false));
   if(afford(h,COST.hut)&&c.hut<LIMIT.hut&&spots.length){spots.sort((a,b)=>vScore(g,b,pid)-vScore(g,a,pid));return{type:'build',kind:'hut',at:spots[0]}}
@@ -570,7 +660,7 @@ function botMove(g,pid){
     if(myTotems.some(t=>t.k==='tribute')){const r=mk[0]||RES.slice().sort((a,b)=>h[a]-h[b])[0];return{type:'play',k:'tribute',r}}
     if(myTotems.some(t=>t.k==='storm')&&(stormOnMe||Math.random()<0.3))return{type:'play',k:'storm'};
   }
-  if(afford(h,COST.bridge)&&c.bridge<LIMIT.bridge&&(!spots.length)&&(botBridges<2)){const e=bestBridge(g,pid);if(e!=null){botBridges++;return{type:'build',kind:'bridge',at:e}}}
+  if(!spots.length&&botBridges<(g.map==='voyages'?3:2)){const ks=[];if(afford(h,COST.bridge)&&c.bridge<LIMIT.bridge)ks.push('bridge');if(g.map==='voyages'&&afford(h,COST.ship)&&c.ship<LIMIT.ship)ks.push('ship');if(ks.length){const r=bestRoute(g,pid,null,ks);if(r){botBridges++;return{type:'build',kind:r.kind,at:r.e}}}}
   // trade with the bank to reach a target
   const want=botTarget(g,pid);const cost=COST[want];const miss=missing(h,cost);const mk=Object.keys(miss);
   if(mk.length){
@@ -591,11 +681,14 @@ function botReply(g,pid,bid){
   return giveOk&&(gets||Math.random()<0.2)&&fair?{type:'accept',id:o.id}:{type:'decline',id:o.id};
 }
 function botJob(g){
-  if(!g)return null;
+  if(!g)return null;useMap(g.map);
   if(g.phase==='setup'){const p=curPid(g);if(isBot(p))return{pid:p,go:()=>botMove(H.game,p),d:700}}
   if(g.phase!=='play')return null;
   if(g.step==='discard')for(const p in g.discard)if(isBot(p))return{pid:p,d:700,go:()=>{const h={...H.game.hands[p]},n=H.game.discard[p],gv={};for(let i=0;i<n;i++){const r=RES.slice().sort((a,b)=>h[b]-h[a])[0];h[r]--;gv[r]=(gv[r]||0)+1}return{type:'discard',give:gv}}};
   if(g.step==='discard')return null;
+  if(g.step==='gold')for(const p in g.goldPick||{})if(isBot(p))return{pid:p,d:700,go:()=>{const G=H.game,n=Math.min(G.goldPick[p],RES.reduce((a,r)=>a+bankLeft(G,r),0)),cost=COST[botTarget(G,p)],m=missing(G.hands[p],cost),pk={};const left={};for(const r of RES)left[r]=bankLeft(G,r);
+    for(let i=0;i<n;i++){let r=Object.keys(m).find(x=>m[x]>0&&left[x]>0)||RES.filter(x=>left[x]>0).sort((a,b)=>G.hands[p][a]-G.hands[p][b])[0];pk[r]=(pk[r]||0)+1;left[r]--;if(m[r])m[r]--}return{type:'gold',pick:pk}}};
+  if(g.step==='gold')return null;
   if(g.offer&&g.offer.from!==curPid(g)){}
   if(g.offer){for(const p of g.order)if(isBot(p)&&p!==g.offer.from&&!g.offer.no.includes(p))return{pid:p,d:900+Math.random()*900,go:()=>botReply(H.game,p)}}
   const p=curPid(g);if(!isBot(p))return null;
@@ -608,18 +701,19 @@ function scheduleBots(){
   const key=g.phase+':'+g.turnNo;if(key!==botTurnKey){botTurnKey=key;botBridges=0;botOffered=false}
   const j=botJob(g);if(!j)return;
   botT=setTimeout(()=>{botT=null;const g2=H.game;const j2=botJob(g2);if(!j2||j2.pid!==j.pid){scheduleBots();return}
-    let a=null;try{a=j2.go()}catch(e){console.error(e)}
+    let a=null;try{useMap(H.game.map);a=j2.go()}catch(e){console.error(e)}
     if(!a){scheduleBots();return}
     if(hostApply({...a,pid:j2.pid}))botFails=0;else{botFails++;console.warn('bot move refused',a);if(botFails>2){botFails=0;if(!hostApply({type:'end',pid:j2.pid})&&H.game.step==='roll')hostApply({type:'roll',pid:j2.pid})}else scheduleBots()}
   },j.d||900);
 }
 
 /* ---------- views ---------- */
-const ui={mode:null,give:{},want:{},bankGive:null,dis:{},trade:false,pick:null,picks:[],lastRolls:-1,lastLog:'',showLog:false};
+const ui={gold:{},moveFrom:null,routeKind:'bridge',mode:null,give:{},want:{},bankGive:null,dis:{},trade:false,pick:null,picks:[],lastRolls:-1,lastLog:'',showLog:false};
 const resChip=(r,n)=>`<span title="${RN[r]}">${RI[r]}${n>1?'<sub>×'+n+'</sub>':''}</span>`;
 const costHtml=c=>Object.entries(c).map(([r,n])=>RI[r].repeat(n)).join('');
 const rules=`<details><summary>How to play</summary><ul>
 <li>The islands are 19 hex tiles. Each makes a resource: Jungle 🪵 timber, Cliffs 🪨 stone, Lagoon 🐟 fish, Orchard 🥭 fruit, Beach 🐚 shells. The Volcano makes nothing.</li>
+<li>Voyages (lobby option, play to 12): a home island and three islets across open sea. Canoes 🛶 (${costHtml(COST.ship)}) are sea routes: they must join your hut or another canoe, and they count toward the Longest causeway (a run can switch between bridges and canoes only at your own hut). Once per turn you can move a canoe at the open end of your sea route. Your first hut on each new islet is worth +2. Treasure coves 💰 pay any resource you pick. On a 7 you can send the storm to land or the raider 🏴‍☠️ to sea: canoes can't be built or moved next to the raider, and it pinches from a canoe owner beside it.</li>
 <li>Starter island (the default): the same balanced board every time, and everyone starts with 2 huts and 2 bridges already placed, plus the resources around their second hut. Random island: a fresh board, and everyone places a hut and a bridge, then again in reverse order; your second hut gives you one of each resource around it.</li>
 <li>On your go, roll two dice. Every tile with that number pays out to the huts on its corners (1 card) and lodges (2 cards).</li>
 <li>Build: bridge ${costHtml(COST.bridge)}, hut ${costHtml(COST.hut)} (1 point, two corners away from any other hut, on your bridge), lodge ${costHtml(COST.lodge)} (upgrade a hut, 2 points), totem ${costHtml(COST.totem)}.</li>
@@ -630,20 +724,22 @@ const rules=`<details><summary>How to play</summary><ul>
 
 function boardSvg(s,opts){
   const o=opts||{};const mine=me.pid;const rolled=s.dice?s.dice[0]+s.dice[1]:0;
-  let out=`<svg class="board" viewBox="-56 -52 112 104" xmlns="http://www.w3.org/2000/svg">
+  const bx=BOX.join(" ");let out=`<svg class="board" viewBox="${bx}" xmlns="http://www.w3.org/2000/svg">
   <defs>
     <radialGradient id="sea" cx="50%" cy="45%" r="60%"><stop offset="0" stop-color="#1a7fa0"/><stop offset=".7" stop-color="#0c4f6c"/><stop offset="1" stop-color="#083349"/></radialGradient>
     ${Object.entries(TILE).map(([k,t])=>`<linearGradient id="g-${k}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${t.a}"/><stop offset="1" stop-color="${t.b}"/></linearGradient>`).join('')}
     <filter id="sh" x="-20%" y="-20%" width="140%" height="140%"><feDropShadow dx="0" dy=".6" stdDeviation=".5" flood-opacity=".5"/></filter>
     <pattern id="waves" width="12" height="6" patternUnits="userSpaceOnUse"><path d="M0 3 q3 -2 6 0 t6 0" fill="none" stroke="rgba(255,255,255,.08)" stroke-width=".5"/></pattern>
   </defs>
-  <rect x="-56" y="-52" width="112" height="104" rx="6" fill="url(#sea)"/><rect x="-56" y="-52" width="112" height="104" rx="6" fill="url(#waves)"/>`;
+  <rect x="${BOX[0]}" y="${BOX[1]}" width="${BOX[2]}" height="${BOX[3]}" rx="6" fill="url(#sea)"/><rect x="${BOX[0]}" y="${BOX[1]}" width="${BOX[2]}" height="${BOX[3]}" rx="6" fill="url(#waves)"/>`;
+  const land=i=>!s.hexes[i]||s.hexes[i].res!=='sea';
   const poly=(h,sc)=>[0,1,2,3,4,5].map(i=>{const a=Math.PI/180*(60*i-30);return(h.x+R*sc*Math.cos(a)).toFixed(2)+','+(h.y+R*sc*Math.sin(a)).toFixed(2)}).join(' ');
   // shoreline
-  out+=HEX.map(h=>`<polygon points="${poly(h,1.16)}" fill="#e9d29a" opacity=".9"/>`).join('');
-  out+=HEX.map(h=>`<polygon points="${poly(h,1.08)}" fill="#f6e5b6"/>`).join('');
+  out+=HEX.map((h,i)=>land(i)?'':`<polygon points="${poly(h,0.98)}" fill="rgba(255,255,255,.03)" stroke="rgba(255,255,255,.07)" stroke-width=".4"/>`).join('');
+  out+=HEX.map((h,i)=>land(i)?`<polygon points="${poly(h,1.16)}" fill="#e9d29a" opacity=".9"/>`:'').join('');
+  out+=HEX.map((h,i)=>land(i)?`<polygon points="${poly(h,1.08)}" fill="#f6e5b6"/>`:'').join('');
   HEX.forEach((h,i)=>{
-    const t=s.hexes[i],T=TILE[t.res];
+    const t=s.hexes[i],T=TILE[t.res];if(!land(i))return;
     out+=`<g><polygon class="hexp" points="${poly(h,0.97)}" fill="url(#g-${t.res})"/>`;
     out+=`<text class="ico" x="${h.x}" y="${h.y-4.2}">${T.icon}</text>`;
     if(t.num){const hot=t.num===6||t.num===8;out+=`<circle class="tok" cx="${h.x}" cy="${h.y+2.4}" r="3.9" filter="url(#sh)"/><text class="num ${hot?'hot':''}" x="${h.x}" y="${h.y+1.9}">${t.num}</text>`;
@@ -652,11 +748,17 @@ function boardSvg(s,opts){
     out+='</g>';
   });
   // docks
-  for(const d of s.docks||[]){const a=V[E[d.e].a],b=V[E[d.e].b],mx=(a.x+b.x)/2,my=(a.y+b.y)/2,hx=HEX[E[d.e].h[0]];let nx=mx-hx.x,ny=my-hx.y;const L=Math.hypot(nx,ny);nx/=L;ny/=L;const px=mx+nx*6.8,py=my+ny*6.8;
+  for(const d of s.docks||[]){const a=V[E[d.e].a],b=V[E[d.e].b],mx=(a.x+b.x)/2,my=(a.y+b.y)/2,hx=HEX[E[d.e].h.find(i=>land(i))??E[d.e].h[0]];let nx=mx-hx.x,ny=my-hx.y;const L=Math.hypot(nx,ny);nx/=L;ny/=L;const px=mx+nx*6.8,py=my+ny*6.8;
     out+=`<g class="dock"><line x1="${a.x}" y1="${a.y}" x2="${px-nx*1.5}" y2="${py-ny*1.5}" stroke="#7a4d22" stroke-width="1" stroke-linecap="round"/><line x1="${b.x}" y1="${b.y}" x2="${px-nx*1.5}" y2="${py-ny*1.5}" stroke="#7a4d22" stroke-width="1" stroke-linecap="round"/><line x1="${a.x}" y1="${a.y}" x2="${px-nx*1.5}" y2="${py-ny*1.5}" stroke="#c99a5b" stroke-width=".5" stroke-dasharray=".5 .4"/><line x1="${b.x}" y1="${b.y}" x2="${px-nx*1.5}" y2="${py-ny*1.5}" stroke="#c99a5b" stroke-width=".5" stroke-dasharray=".5 .4"/>
     <circle cx="${px}" cy="${py}" r="4" fill="${d.t==='any'?'#fff3d6':'#fff3d6'}" stroke="#c99a5b" stroke-width=".5" filter="url(#sh)"/>${d.t==='any'?`<text class="num" x="${px}" y="${py}" style="font-size:3px">3:1</text>`:`<text class="ico" x="${px}" y="${py-.8}" style="font-size:3.4px">${RI[d.t]}</text><text x="${px}" y="${py+2.1}" style="font:700 1.9px Fredoka,sans-serif;fill:#3a2510;text-anchor:middle">2:1</text>`}</g>`}
   // storm
   const sh=HEX[s.storm];out+=`<g filter="url(#sh)"><circle cx="${sh.x}" cy="${sh.y+0.5}" r="5.2" fill="rgba(20,20,35,.72)"/><text class="ico" x="${sh.x}" y="${sh.y+0.6}" style="font-size:6.5px">⛈️</text></g>`;
+  // raider
+  if(s.raider>=0&&HEX[s.raider]){const rh=HEX[s.raider];out+=`<g filter="url(#sh)"><circle cx="${rh.x}" cy="${rh.y}" r="5" fill="rgba(10,10,20,.75)" stroke="#c99a5b" stroke-width=".5"/><text class="ico" x="${rh.x}" y="${rh.y+.2}" style="font-size:6px">🏴‍☠️</text></g>`}
+  // canoes
+  for(const k in s.ships||{}){const e=E[k],a=V[e.a],b=V[e.b],c=colorOf(s,s.ships[k]),mx=(a.x+b.x)/2,my=(a.y+b.y)/2,ang=Math.atan2(b.y-a.y,b.x-a.x)*180/Math.PI;const nw=s.fresh&&s.fresh.e==k?'new':'';
+    out+=`<g class="${nw}" style="transform-origin:${mx}px ${my}px" filter="url(#sh)"><g transform="translate(${mx.toFixed(2)} ${my.toFixed(2)}) rotate(${ang.toFixed(1)})"><path d="M-4 -.4 Q0 3 4 -.4 Z" fill="${c}" stroke="#2a1a0c" stroke-width=".45" stroke-linejoin="round"/><line x1="0" y1="-.4" x2="0" y2="-3.6" stroke="#2a1a0c" stroke-width=".45"/><path d="M.3 -3.4 L2.6 -.9 L.3 -.9 Z" fill="#fff8e6" stroke="#2a1a0c" stroke-width=".3"/></g></g>`;
+    if(o.ts&&o.ts.includes(+k))out+=`<circle class="tv" cx="${mx}" cy="${my}" r="2.2"/><circle class="hit" data-ship="${k}" cx="${mx}" cy="${my}" r="4.5"/>`}
   // bridges
   for(const k in s.bridges){const e=E[k],a=V[e.a],b=V[e.b],c=colorOf(s,s.bridges[k]);const f=.2;const x1=a.x+(b.x-a.x)*f,y1=a.y+(b.y-a.y)*f,x2=b.x+(a.x-b.x)*f,y2=b.y+(a.y-b.y)*f;
     const nw=s.fresh&&s.fresh.e==k?'new':'';
@@ -683,31 +785,36 @@ function playersStrip(s){
   return`<div class="players">${(s.order||s.players.map(p=>p.pid)).map(pid=>{const p=s.players.find(x=>x.pid===pid)||{};const turn=s.phase!=='over'&&curPid(s)===pid;
     const v=vp(s,pid,pid===me.pid);const conn=isBot(pid)?'':(isHost&&pid!==me.pid&&!H.conns.has(pid)?' · away':'');
     return`<div class="pl ${turn?'turn':''}"><b><span class="dot" style="background:${p.color}"></span>${esc(p.name)}${pid===me.pid?' (you)':''}</b>
-    <span class="meta"><span class="vp">★ ${v}</span><span>🂠 ${(s.counts||{})[pid]||0}</span>${(s.tcount||{})[pid]?`<span>🗿${s.tcount[pid]}</span>`:''}${(s.played||{})[pid]?`<span>⛈️${s.played[pid]}</span>`:''}<span>${conn}</span></span>
+    <span class="meta"><span class="vp">★ ${v}</span><span>🂠 ${(s.counts||{})[pid]||0}</span>${(s.tcount||{})[pid]?`<span>🗿${s.tcount[pid]}</span>`:''}${(s.played||{})[pid]?`<span>⛈️${s.played[pid]}</span>`:''}${((s.isles||{})[pid]||[]).length?`<span>🏝️${s.isles[pid].length}</span>`:''}<span>${conn}</span></span>
     ${s.longest===pid||s.lord===pid?`<span>${s.longest===pid?'<span class="badge">causeway</span> ':''}${s.lord===pid?'<span class="badge">storm lord</span>':''}</span>`:''}</div>`}).join('')}</div>`;
 }
 function statusLine(s){
   const p=curPid(s),mine=p===me.pid,nm=esc(nameOf(s,p));
-  if(s.phase==='setup')return mine?(s.setup.need==='hut'?'Place a hut on a glowing corner':'Now place a bridge next to it'):`${nm} is ${s.setup.need==='hut'?'choosing a spot for a hut':'placing a bridge'}…`;
+  if(s.phase==='setup')return mine?(s.setup.need==='hut'?(s.map==='voyages'?'Place a hut on the home island':'Place a hut on a glowing corner'):(s.map==='voyages'?'Now a bridge or canoe next to it':'Now place a bridge next to it')):`${nm} is ${s.setup.need==='hut'?'choosing a spot for a hut':'placing a bridge'}…`;
   if(s.step==='discard'){const n=(s.discard||{})[me.pid];return n?`Storm! Drop ${n} cards`:`Waiting for ${Object.keys(s.discard).map(x=>esc(nameOf(s,x))).join(', ')} to drop cards…`}
-  if(s.step==='storm')return mine?'Tap a tile to send the storm there':`${nm} is moving the storm…`;
+  if(s.step==='storm')return mine?(s.map==='voyages'?'Tap land to send the storm, or sea to send the raider':'Tap a tile to send the storm there'):`${nm} is moving the ${s.map==='voyages'?'storm or raider':'storm'}…`;
+  if(s.step==='gold'){const n=(s.goldPick||{})[me.pid];return n?`Treasure! Pick ${n} resource${n>1?'s':''}`:`Waiting for ${Object.keys(s.goldPick||{}).map(x=>esc(nameOf(s,x))).join(', ')} to pick treasure…`}
   if(s.step==='steal')return mine?'Pick who to pinch a card from':`${nm} is picking a victim…`;
   if(s.step==='roll')return mine?'Your turn: roll the dice':`${nm} is about to roll…`;
-  if(mine)return s.free?`Rope gang: place ${s.free} free bridge${s.free>1?'s':''}`:'Build, trade, then end your turn';
+  if(mine)return s.free?`Rope gang: place ${s.free} free ${s.map==='voyages'?'bridge/canoe':'bridge'}${s.free>1?'s':''}`:'Build, trade, then end your turn';
   return`${nm}'s turn`;
 }
 function targets(s){
   const pid=me.pid,o={};if(!s||curPid(s)!==pid)return o;
-  if(s.phase==='setup'){if(s.setup.need==='hut')o.tv=V.map((_,v)=>v).filter(v=>hutOk(s,v,pid,true));else o.te=E.map((_,e)=>e).filter(e=>bridgeOk(s,e,pid,s.setup.last));return o}
+  if(s.phase==='setup'){if(s.setup.need==='hut')o.tv=V.map((_,v)=>v).filter(v=>hutOk(s,v,pid,true));else o.te=E.map((_,e)=>e).filter(e=>bridgeOk(s,e,pid,s.setup.last)||shipOk(s,e,pid,s.setup.last));return o}
   if(s.phase!=='play')return o;
-  if(s.step==='storm'){o.th=HEX.map((_,i)=>i).filter(i=>i!==s.storm);return o}
+  if(s.step==='storm'){o.th=HEX.map((_,i)=>i).filter(i=>i!==s.storm&&i!==s.raider);return o}
   if(s.step!=='main')return o;
-  const m=s.free>0?'bridge':ui.mode;
+  const m=s.free>0?'route':ui.mode;
+  if(m==='route')o.te=E.map((_,e)=>e).filter(e=>bridgeOk(s,e,pid)||shipOk(s,e,pid));
   if(m==='bridge')o.te=E.map((_,e)=>e).filter(e=>bridgeOk(s,e,pid));
+  if(m==='ship')o.te=E.map((_,e)=>e).filter(e=>shipOk(s,e,pid));
+  if(m==='move'){if(ui.moveFrom==null)o.ts=Object.keys(s.ships||{}).map(Number).filter(e=>openShip(s,e,pid));else o.te=E.map((_,e)=>e).filter(e=>e!==ui.moveFrom&&shipOk(s,e,pid,null,ui.moveFrom))}
   if(m==='hut')o.tv=V.map((_,v)=>v).filter(v=>hutOk(s,v,pid,false));
   if(m==='lodge')o.tv=V.map((_,v)=>v).filter(v=>lodgeOk(s,v,pid));
   return o;
 }
+function routeToggle(){return`<div class="row" style="align-items:center"><span class="small dim" style="flex:0 0 auto">Coast edges build a</span><button class="sm ${ui.routeKind!=='ship'?'':'ghost'}" data-rk="bridge">🌉 Bridge</button><button class="sm ${ui.routeKind==='ship'?'':'ghost'}" data-rk="ship">🛶 Canoe</button></div>`}
 function stepper(kind,r,n){return`<div class="step"><button data-st="${kind}" data-r="${r}" data-d="-1">−</button><span>${n||0}</span><button data-st="${kind}" data-r="${r}" data-d="1">+</button></div>`}
 function myHand(s,h){
   const g=s.gain&&s.gain[me.pid]||{};const st=s.stole&&s.stole.to===me.pid?s.stole.r:null;
@@ -756,6 +863,7 @@ function game(s){
   html+=playersStrip(s);
   html+=`<p class="status ${mine||(s.discard||{})[pid]?'me':''}">${statusLine(s)}</p>`;
   html+=`<div class="boardwrap">${boardSvg(s,{...targets(s),fresh})}</div>`;
+  if(s.phase==='setup'&&s.map==='voyages'&&curPid(s)===pid&&s.setup.need==='bridge')html+=routeToggle();
   if(s.phase==='play')html+=awardsBar(s);
   if(s.phase==='play')html+=`<div class="strip"><div class="dice ${fresh&&s.dice?'roll':''}">${s.dice?die(s.dice[0])+die(s.dice[1],true):'<span class="dim small">dice not rolled yet</span>'}</div><div class="ship">🏦 Bank: ${RES.map(r=>`<span style="white-space:nowrap">${RI[r]}<b>${(s.bank||{})[r]??''}</b></span>`).join(' ')}</div></div>`;
   html+=myHand(s,h);
@@ -763,17 +871,22 @@ function game(s){
     const need=(s.discard||{})[pid];
     if(s.step==='discard'&&need){const n=RES.reduce((a,r)=>a+(ui.dis[r]||0),0);
       html+=`<div class="panel"><b>⛈️ The storm hits! Drop ${need} cards.</b><div class="trows">${RES.map(r=>`<div class="tr"><span class="e">${RI[r]}</span><span>${RN[r]} <span class="dim small">(${h[r]})</span></span>${stepper('dis',r,ui.dis[r])}</div>`).join('')}</div><button id="discard" ${n===need?'':'disabled'}>Drop ${n}/${need}</button></div>`}
+    const gneed=(s.goldPick||{})[pid];
+    if(s.step==='gold'&&gneed){const bk=s.bank||{};const cap=Math.min(gneed,RES.reduce((a,r)=>a+(bk[r]||0),0));const n=RES.reduce((a,r)=>a+(ui.gold[r]||0),0);
+      html+=`<div class="panel"><b>💰 Treasure cove! Pick ${cap} resource${cap>1?'s':''}.</b><div class="trows">${RES.map(r=>`<div class="tr"><span class="e">${RI[r]}</span><span>${RN[r]} <span class="dim small">(bank ${bk[r]??''})</span></span>${stepper('gold',r,ui.gold[r])}</div>`).join('')}</div><button id="goldPick" ${n===cap?'':'disabled'}>Take ${n}/${cap}</button></div>`}
     html+=offerBox(s,h);
     if(mine&&s.step==='main')html+=bidsBox(s,h);
     if(!mine&&s.step==='main'&&(s.order||[]).includes(pid))html+=bidPanel(s,h);
     if(mine){
+      if(s.map==='voyages'&&s.step==='main'&&s.free>0)html+=routeToggle();
       if(s.step==='roll')html+=`<button id="roll" class="coral" style="min-height:58px;font-size:20px">🎲 Roll the dice</button>`;
       if(s.step==='steal')html+=`<div class="acts">${stormVictims(s).map(p=>`<button data-steal="${esc(p)}">${esc(nameOf(s,p))} (${s.counts[p]} cards)</button>`).join('')}</div>`;
       if(s.step==='main'){
         const sp=V.some((_,v)=>hutOk(s,v,pid,false)),lp=V.some((_,v)=>lodgeOk(s,v,pid)),bp=E.some((_,e)=>bridgeOk(s,e,pid));
         const B=(k,icon,label,ok)=>`<button data-mode="${k}" class="${ui.mode===k?'on':''}" ${ok?'':'disabled'}><span class="bi">${icon}</span>${label}<span class="cost">${costHtml(COST[k])}</span></button>`;
-        html+=`<div class="build">${B('bridge','🌉','Bridge',afford(h,COST.bridge)&&bp&&c.bridge<LIMIT.bridge)}${B('hut','🛖','Hut',afford(h,COST.hut)&&sp&&c.hut<LIMIT.hut)}${B('lodge','🏯','Lodge',afford(h,COST.lodge)&&lp&&c.lodge<LIMIT.lodge)}<button id="totem" ${afford(h,COST.totem)&&s.deckLeft>0?'':'disabled'}><span class="bi">🗿</span>Totem card<span class="cost">${costHtml(COST.totem)}</span></button></div>`;
-        if(ui.mode)html+=`<p class="small dim" style="text-align:center">Tap a glowing ${ui.mode==='bridge'?'edge':'corner'} on the map. <button class="ghost sm" id="cancelMode">Cancel</button></p>`;
+        const voy=s.map==='voyages',shp=voy&&E.some((_,e)=>shipOk(s,e,pid)),mv=voy&&!s.movedShip&&Object.keys(s.ships||{}).some(e=>openShip(s,+e,pid));
+        html+=`<div class="build">${B('bridge','🌉','Bridge',afford(h,COST.bridge)&&bp&&c.bridge<LIMIT.bridge)}${voy?B('ship','🛶','Canoe',afford(h,COST.ship)&&shp&&c.ship<LIMIT.ship):''}${B('hut','🛖','Hut',afford(h,COST.hut)&&sp&&c.hut<LIMIT.hut)}${B('lodge','🏯','Lodge',afford(h,COST.lodge)&&lp&&c.lodge<LIMIT.lodge)}<button id="totem" ${afford(h,COST.totem)&&s.deckLeft>0?'':'disabled'}><span class="bi">🗿</span>Totem card<span class="cost">${costHtml(COST.totem)}</span></button>${voy?`<button data-mode="move" class="${ui.mode==='move'?'on':''}" ${mv?'':'disabled'}><span class="bi">🧭</span>Move canoe<span class="cost">free, once</span></button>`:''}</div>`;
+        if(ui.mode)html+=`<p class="small dim" style="text-align:center">${ui.mode==='move'?(ui.moveFrom==null?'Tap one of your glowing canoes (an open end of your sea route).':'Now tap where it should go.'):`Tap a glowing ${ui.mode==='bridge'||ui.mode==='ship'?'edge':'corner'} on the map.`} <button class="ghost sm" id="cancelMode">Cancel</button></p>`;
         html+=ui.trade?tradePanel(s,h):'';
         html+=`<div class="acts">${ui.trade?'':'<button class="ghost" id="openTrade">🤝 Trade</button>'}<button class="coral" id="endTurn">End turn ➜</button></div>`;
       }
@@ -800,7 +913,7 @@ function lobby(s){
   <div class="panel"><p>Table code <b class="code">${esc(code)}</b></p><p class="dim small">Friends open this page, tap Join and type the code. 2 to 5 players.</p>
   <div class="lob">${s.players.map(p=>`<div class="p"><span class="dot" style="background:${p.color}"></span><b>${esc(p.name)}${p.pid===me.pid?' (you)':''}${p.pid===s.host?' · host':''}</b>${(host&&p.pid!==me.pid)?`<button class="ghost sm" data-rm="${esc(p.pid)}">Remove</button>`:''}</div>`).join('')}</div>
   ${s.players.some(p=>p.pid===me.pid)?`<div class="row">${COLORS.map(c=>`<button class="sm" data-color="${c}" style="background:${c};flex:0 0 40px;min-height:36px" ${s.players.some(p=>p.color===c)?'disabled':''} aria-label="Pick colour"></button>`).join('')}</div>`:'<button id="joinThis">Join the game</button>'}
-  ${host?`<label>Island<select id="board"><option value="starter" ${(s.settings.board||'starter')==='starter'?'selected':''}>Starter island: set board, huts already placed</option><option value="random" ${s.settings.board==='random'?'selected':''}>Random island: new board, place your own huts</option></select></label><label>Points to win<select id="target">${[6,8,10,12].map(t=>`<option ${s.settings.target===t?'selected':''}>${t}</option>`).join('')}</select></label>
+  ${host?`<label>Island<select id="board"><option value="starter" ${(s.settings.board||'starter')==='starter'?'selected':''}>Starter island: set board, huts already placed</option><option value="random" ${s.settings.board==='random'?'selected':''}>Random island: new board, place your own huts</option><option value="voyages" ${s.settings.board==='voyages'?'selected':''}>Voyages: sail canoes to new islands (bigger map)</option></select></label><label>Points to win<select id="target">${[6,8,10,12].map(t=>`<option ${s.settings.target===t?'selected':''}>${t}</option>`).join('')}</select></label>
   <div class="row"><button class="ghost" id="addbot" ${s.players.length>=5?'disabled':''}>+ Computer player</button><button id="start" ${s.players.length>=2?'':'disabled'}>Start game</button></div>`:`<p class="dim small">First to ${s.settings.target} points wins. Waiting for the host to start…</p><button class="ghost" id="leave">Leave</button>`}
   </div>${hostTools(s)}${rules}`;
 }
@@ -823,7 +936,7 @@ function home(){
 }
 const demo=(()=>{const hexes=makeBoard();const dt=shuf(DOCK_TYPES.slice());return{hexes,storm:hexes.findIndex(h=>h.res==='volcano'),huts:{},bridges:{},players:[],docks:DOCK_EDGES.map((e,i)=>({e,t:dt[i]}))}})();
 function render(){
-  if(!ready)return;
+  if(!ready)return;useMap(state&&(code||isHost)?state.map:'classic');
   const f=document.activeElement&&document.activeElement.id;
   let html;
   if(!code&&!isHost)html=home();
@@ -841,6 +954,8 @@ function render(){
   const tk=state&&state.turnNo;if(!state||state.step!=='main'||tk!==ui.tradeTurn){ui.trade=false;ui.tradeTurn=tk}
   if(!myTurn||state.step!=='main'){ui.mode=null;ui.bankGive=null;ui.pick=null;ui.picks=[]}
   if(!(state&&state.step==='discard'))ui.dis={};
+  if(!(state&&state.step==='gold'))ui.gold={};
+  if(ui.mode!=='move')ui.moveFrom=null;
   render.wasMine=myTurn;
 }
 function creds(){
@@ -850,11 +965,16 @@ function creds(){
   LS.set('isle.name',n);return{n,p};
 }
 app.addEventListener('click',e=>{
-  const hit=e.target.closest('[data-v],[data-e],[data-h]');
+  const hit=e.target.closest('[data-v],[data-e],[data-h],[data-ship]');
   if(hit&&state){
     if(hit.dataset.h!=null)return act('storm',{hex:+hit.dataset.h});
     if(hit.dataset.v!=null){const kind=state.phase==='setup'?'hut':(ui.mode||'hut');ui.mode=null;return act('build',{kind,at:+hit.dataset.v})}
-    if(hit.dataset.e!=null){ui.mode=null;return act('build',{kind:'bridge',at:+hit.dataset.e})}
+    if(hit.dataset.ship!=null){ui.moveFrom=+hit.dataset.ship;render();return}
+    if(hit.dataset.e!=null){const e=+hit.dataset.e,s=state,pid=me.pid;
+      if(ui.mode==='move'&&ui.moveFrom!=null){const f=ui.moveFrom;ui.mode=null;ui.moveFrom=null;return act('move',{from:f,to:e})}
+      let kind=ui.mode==='ship'?'ship':'bridge';
+      if(s.phase==='setup'||s.free>0||!ui.mode){const fv=s.phase==='setup'?s.setup.last:undefined;const bo=bridgeOk(s,e,pid,fv),so=s.map==='voyages'&&shipOk(s,e,pid,fv);kind=bo&&so?(ui.routeKind==='ship'?'ship':'bridge'):(so?'ship':'bridge')}
+      ui.mode=null;return act('build',{kind,at:e})}
   }
   const b=e.target.closest('button');if(!b||b.disabled)return;keepAwake();
   if(b.id==='join'){const c=creds();if(!c)return;const k=(document.getElementById('jc').value||'').toUpperCase().replace(/[^A-Z]/g,'');if(k.length!==4){toast('Game codes are 4 letters.');return}joinTable(k,c.n,c.p);return}
@@ -868,7 +988,9 @@ app.addEventListener('click',e=>{
   if(b.id==='roll')return act('roll');
   if(b.id==='endTurn')return act('end');
   if(b.id==='totem')return act('totem');
-  if(b.dataset.mode){ui.mode=ui.mode===b.dataset.mode?null:b.dataset.mode;render();return}
+  if(b.dataset.mode){ui.mode=ui.mode===b.dataset.mode?null:b.dataset.mode;ui.moveFrom=null;render();return}
+  if(b.dataset.rk){ui.routeKind=b.dataset.rk;render();return}
+  if(b.id==='goldPick'){const p=ui.gold;ui.gold={};return act('gold',{pick:p})}
   if(b.id==='cancelMode'){ui.mode=null;render();return}
   if(b.dataset.steal)return act('steal',{target:b.dataset.steal});
   if(b.id==='openTrade'){ui.trade=true;render();return}
