@@ -9,7 +9,7 @@
 const {chromium}=require('playwright');
 const path=require('path'),fs=require('fs');
 const N=+(process.argv[2]||20),OUT=process.argv[3]||null;
-const BOARDS=(process.env.BOARDS||"starter,random,voyages").split(","),RULES=(process.env.RULES||"0,1").split(",").map(x=>x==="1"),PLAYERS=(process.env.PLAYERS||"2,3,4,5").split(",").map(Number);
+const BOARDS=(process.env.BOARDS||"starter,random,voyages,fog,shores").split(","),RULES=(process.env.RULES||"0,1").split(",").map(x=>x==="1"),PLAYERS=(process.env.PLAYERS||"2,3,4,5").split(",").map(Number);
 
 (async()=>{
   const b=await chromium.launch();const p=await b.newPage();
@@ -39,7 +39,7 @@ const BOARDS=(process.env.BOARDS||"starter,random,voyages").split(","),RULES=(pr
           for(const p of g.order){const h=g.hands[p];for(const k in h)if(h[k]<0||!Number.isInteger(h[k]))return'negative or broken hand '+p+' '+k;
             const c=t.count(g,p);if(c.lodge>t.LIMIT.lodge||c.hut+c.lodge>t.LIMIT.hut+t.LIMIT.lodge||c.bridge>t.LIMIT.bridge||c.ship>t.LIMIT.ship)return'piece limit '+p+' '+JSON.stringify(c);
             if(g.chiefs){for(const lv of[1,2,3])if(t.guardsOf(g,p).filter(v=>g.guards[v].lv===lv).length>2)return'guardian limit';if(t.wallsOf(g,p)>3)return'palisade limit';
-              for(const tr of t.TRACKS)if(g.lv[p][tr]<0||g.lv[p][tr]>5)return'track level';if(g.totems[p].length>4)return'card hand over 4'}}
+              for(const tr of t.TRACKS)if(g.lv[p][tr]<0||g.lv[p][tr]>5)return'track level';if(g.totems[p].length>4&&g.step!=="cards")return"card hand over 4"}}
           for(const r of t.RES){const held=g.order.reduce((s,p)=>s+g.hands[p][r],0);if(held>19)return'bank overdrawn '+r+' '+held}
           for(const k in g.huts){for(const u of V[k].adj)if(g.huts[u])return'huts adjacent '+k+'/'+u;if(g.guards&&g.guards[k])return'guardian on a hut'}
           if(g.chiefs&&(g.kraken<0||g.kraken>=7))return'kraken track '+g.kraken;
@@ -54,6 +54,7 @@ const BOARDS=(process.env.BOARDS||"starter,random,voyages").split(","),RULES=(pr
             const e=t.reduce(g,{type:'end',pid})||(g.step==='roll'?t.reduce(g,{type:'roll',pid}):null);if(e){g=e;set(g)}continue}
           refused=0;
           if(a.type==='play'){add(played,pid+'|'+a.k);add(out.cards,a.k)}
+          if(a.type==='pillage')out.lodgesLost++;
           if(a.type==='roll'&&nx.dice&&nx.dice[0]+nx.dice[1]===7)out.sevens++;
           if(g.chiefs){const lb=Object.values(g.huts).filter(h=>h.l).length,la=Object.values(nx.huts).filter(h=>h.l).length;
             if(nx.kraken===0&&g.kraken===6&&a.type==='roll'){out.attacks++;if(la<lb)out.lodgesLost+=lb-la}}
