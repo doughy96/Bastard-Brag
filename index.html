@@ -53,6 +53,10 @@ button:disabled{opacity:.4;cursor:default}
 .raise{display:flex;flex-direction:column;gap:10px;background:rgba(0,0,0,.22);border:1px solid var(--line);border-radius:14px;padding:12px}
 .raise input[type=range]{padding:0;min-height:36px;accent-color:var(--brass);background:none;border:0}
 .stack{display:block;margin:2px 0}
+.pot{display:flex;align-items:flex-end;gap:10px}.pot>span{display:flex;flex-direction:column;line-height:1.1}.pot b{font-size:22px;font-weight:900;color:var(--brass)}
+.seat-s{flex-direction:row!important;align-items:flex-end!important;gap:10px!important}
+.stk{display:flex;flex-direction:column;align-items:center;gap:2px}
+.stk.pv{outline:1.5px dashed var(--brass);outline-offset:4px;border-radius:8px}
 .pl .stack{margin:4px 0 0}
 .look{display:flex;align-items:center;gap:4px;font-size:12px;color:var(--ink)}.look.now{color:var(--brass);font-weight:700}.look.dim{color:var(--dim)}
 .spot{background:rgba(0,0,0,.28);border:1px solid var(--brass);border-radius:16px;padding:12px 14px;display:flex;flex-direction:column;gap:8px}
@@ -513,6 +517,10 @@ function spotlight(s){
   <div class="spot-b"><div>${backs(s,pid,(s.peek||{})[pid])}<div class="lk">${lookTag(s,pid)}</div></div>
   <div class="spot-s">${chipStack(ch,true)}<span class="chips">${fmt(ch)}</span>${bet?`<span class="bet">bet ${fmt(bet)}</span>`:''}<span class="dim small">${need>0?'Facing '+fmt(need):'Can check'}</span></div></div></div>`;
 }
+function seatStacks(stack,myBet,to){
+  const preview=to!=null&&to>myBet,bet=preview?to:myBet,main=preview?stack-(to-myBet):stack;
+  return`${bet?`<div class="stk ${preview?'pv':''}">${chipStack(bet,true)}<span class="bet">${preview?'Betting ':'Bet '}${fmt(bet)}</span></div>`:''}<div class="stk">${chipStack(main,true)}<span class="chips">${fmt(main)}</span>${preview?'<span class="dim small">left</span>':''}</div>`;
+}
 function boardEl(s){const b=s.board||[];return`<div class="cards board">${[0,1,2,3,4].map(i=>b[i]?cardEl(b[i],'mid','disabled'):'<div class="card mid slot"></div>').join('')}</div>`}
 function table(s){
   const mine=s.hands&&s.hands[me.pid],inHand=!!mine&&s.order.includes(me.pid),myTurn=s.phase==='play'&&s.order[s.turn]===me.pid;
@@ -527,12 +535,12 @@ function table(s){
   const pk=peeking&&inHand&&!folded;
   return`<div class="top"><h2>Hand ${s.hand} · ${({pre:'Pre-flop',flop:'Flop',turn:'Turn',river:'River'})[s.street]||''}</h2><span class="code">${esc(code)}</span></div>${meBar()}${strip(s)}
   ${!myTurn&&turnP?spotlight(s):''}
-  <div class="zone"><h3>Pot ${fmt(pot)}</h3>${boardEl(s)}</div>
+  <div class="zone"><div class="pot">${chipStack(pot,true)}<span><span class="dim small">Pot</span><b>${fmt(pot)}</b></span></div>${boardEl(s)}</div>
   <p class="status ${myTurn?'go':''}">${status}</p>
   <p class="last">${esc((s.log||[])[0]||'')}</p>
   ${inHand?`<div class="seat"><div class="seat-cards"><div class="cards hold" id="hold">${mine.map(c=>pk?cardEl(c,folded?'dimmed':'','disabled'):cardEl(null)).join('')}</div>
     <p class="dim small hint">${folded?'You folded.':pk?esc(hn):'Press and hold your cards to look'}</p></div>
-    <div class="seat-s">${chipStack(stack,true)}<span class="chips">${fmt(stack)}</span>${myBet?`<span class="bet">bet ${fmt(myBet)}</span>`:''}</div></div>`:''}
+    <div class="seat-s" id="seatstk">${seatStacks(stack,myBet,myTurn&&!folded&&maxTo>s.curBet&&need<stack?raiseTo:null)}</div></div>`:''}
   ${myTurn?`<div class="acts">
     <button id="fold" class="ghost">Fold</button>
     ${need>0?`<button id="call">${need>=stack?'Call all in ('+fmt(stack)+')':'Call '+fmt(need)}</button>`:`<button id="check">Check</button>`}
@@ -630,7 +638,7 @@ app.addEventListener('pointerdown',e=>{if(e.target.closest('#hold')){e.preventDe
 for(const t of['pointerup','pointercancel','blur'])window.addEventListener(t,()=>setPeek(false));
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState!=='visible')setPeek(false)});
 app.addEventListener('contextmenu',e=>{if(e.target.closest('#hold'))e.preventDefault()});
-app.addEventListener('input',e=>{if(e.target.id==='rr'){raiseTo=+e.target.value;const s=state,mx=+e.target.max;document.getElementById('rv').textContent=fmt(raiseTo);document.getElementById('raise').textContent=raiseTo===mx?'All in '+fmt(mx):(s&&s.curBet>0?'Raise to ':'Bet ')+fmt(raiseTo)}});
+app.addEventListener('input',e=>{if(e.target.id==='rr'){raiseTo=+e.target.value;const s=state,mx=+e.target.max;document.getElementById('rv').textContent=fmt(raiseTo);if(s){const st=(s.chips||{})[me.pid]||0,mb=(s.bets||{})[me.pid]||0,el=document.getElementById('seatstk');if(el)el.innerHTML=seatStacks(st,mb,raiseTo)}document.getElementById('raise').textContent=raiseTo===mx?'All in '+fmt(mx):(s&&s.curBet>0?'Raise to ':'Bet ')+fmt(raiseTo)}});
 app.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.id==='jc')document.getElementById('join').click()});
 ready=true;
 (()=>{
