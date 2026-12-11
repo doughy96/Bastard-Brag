@@ -434,6 +434,7 @@ function connectHost(name,pin){
     else if(m.t==='denied'){status='';toast(m.why||'Not allowed');leave(true)}
     else if(m.t==='state'){state=m.s;myBank={chips:m.chips,topups:m.topups|0};status='';render()}
     else if(m.t==='err')toast(m.msg);
+    else if(m.t==='closed'){toast('The host ended the table.');leave()}
   });
   c.on('close',()=>{if(conn!==c||!code)return;status='Lost the table. Reconnecting…';render();clearTimeout(retry);retry=setTimeout(()=>connectHost(name,pin),2500)});
 }
@@ -567,9 +568,17 @@ function meBar(){
   const conn_=isHost?`Hosting · ${H.conns.size} phone${H.conns.size===1?'':'s'} connected`:'Connected';
   return`<div class="mebar"><span><b>${esc(me.name)}</b> <span class="chips">${myBank?fmt(myBank.chips):'…'}</span></span><span class="dim small">${status?esc(status):conn_}</span></div>`;
 }
+const endBtn=()=>`<button class="warn" id="endTable">End table${H.game&&H.game.phase==='play'?' (bets this hand are refunded)':''}</button>`;
+function endTable(){
+  const g=H.game;
+  if(g&&g.phase==='play'){for(const[p,a]of Object.entries(g.contrib||{})){g.chips[p]=(g.chips[p]||0)+a;if(H.bank[p])H.bank[p].chips=g.chips[p]}}
+  for(const c of H.conns.values()){try{c.send({t:'closed'})}catch(e){}}
+  LS.set('holdem.table',null);H.game=null;saveHost();showBank=false;
+  setTimeout(()=>{leave();toast('Table ended. Chips are saved. Tap Host to start a new table.')},300);
+}
 function hostTools(){
   if(!isHost)return'';
-  if(!showBank)return`<button class="ghost" id="bank">Bank: everyone's chips</button>`;
+  if(!showBank)return`<button class="ghost" id="bank">Bank: everyone's chips</button>${endBtn()}`;
   const accs=Object.entries(H.bank).sort((a,b)=>b[1].chips-a[1].chips);
   const busy=H.game&&H.game.phase==='play';
   return`<div class="panel"><div class="top"><h2>Bank</h2><button class="ghost small" id="bank" style="min-height:36px">Close</button></div>
@@ -579,7 +588,7 @@ function hostTools(){
   <div class="row"><button class="ghost" id="dl">Save backup file</button><button class="ghost" id="backup">Copy backup text</button></div>
   <label>Restore from a backup file<input id="restoreFile" type="file" accept=".json,application/json,text/plain"></label>
   <label>Or paste backup text<input id="restore" placeholder="Paste backup text here"></label>
-  <button class="warn" id="closeTable">Close this table and start a new one</button></div>`;
+  </div>${endBtn()}`;
 }
 function render(){
   if(!ready)return;
@@ -626,7 +635,7 @@ app.addEventListener('click',e=>{
   if(b.dataset.pinreset){const a=H.bank[b.dataset.pinreset];if(a){a.hash='';a.salt='';a.resetPin=true;saveHost();toast(a.name+' can now log in with any PIN, which becomes their new one.')}return}
   if(b.id==='dl'){const blob=new Blob([JSON.stringify({bastardBragBank:1,saved:new Date().toISOString(),bank:H.bank},null,1)],{type:'application/json'});const u=URL.createObjectURL(blob);const a=document.createElement('a');const d=new Date();a.href=u;a.download='brag-bank-'+d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')+'.json';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),5000);LS.set('holdem.lastBackup',d.toLocaleString('en-AU'));render();return}
   if(b.id==='backup'){const t=JSON.stringify(H.bank);navigator.clipboard.writeText(t).then(()=>toast('Backup copied. Paste it somewhere safe.'),()=>{const i=document.getElementById('restore');i.value=t;i.select();toast('Copy the text in the box.')});return}
-  if(b.id==='closeTable'){if(b.dataset.sure!=='1'){b.dataset.sure='1';b.textContent='Tap again to close the table';return}LS.set('holdem.table',null);for(const c of H.conns.values()){try{c.close()}catch(e){}}H.conns.clear();H.game=null;hostApply({pid:me.pid,type:'create',code:H.code});return}
+  if(b.id==='endTable'){if(b.dataset.sure!=='1'){b.dataset.sure='1';b.textContent='Tap again to end the table for everyone';setTimeout(()=>{if(b.isConnected){b.dataset.sure='';b.textContent='End table'}},4000);return}endTable();return}
 });
 app.addEventListener('change',e=>{
   if(e.target.id==='sk')act('settings',{settings:{bb:+e.target.value}});
