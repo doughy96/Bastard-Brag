@@ -52,6 +52,20 @@ button:disabled{opacity:.4;cursor:default}
 .bet{display:block;font-size:12px;color:var(--brass);font-weight:700}
 .raise{display:flex;flex-direction:column;gap:10px;background:rgba(0,0,0,.22);border:1px solid var(--line);border-radius:14px;padding:12px}
 .raise input[type=range]{padding:0;min-height:36px;accent-color:var(--brass);background:none;border:0}
+.stack{display:block;margin:2px 0}
+.pl .stack{margin:4px 0 0}
+.look{display:flex;align-items:center;gap:4px;font-size:12px;color:var(--ink)}.look.now{color:var(--brass);font-weight:700}.look.dim{color:var(--dim)}
+.spot{background:rgba(0,0,0,.28);border:1px solid var(--brass);border-radius:16px;padding:12px 14px;display:flex;flex-direction:column;gap:8px}
+.spot-h{display:flex;flex-direction:column}.spot-h b{font-size:22px;font-weight:900}
+.spot-b{display:flex;align-items:flex-end;justify-content:space-between;gap:12px}
+.spot-s,.seat-s{display:flex;flex-direction:column;align-items:center;gap:2px}
+.backs .card{width:min(16vw,62px)}.backs.peeking .card{transform:translateY(-6px) rotate(-4deg)}.backs.peeking .card+.card{transform:translateY(-6px) rotate(4deg)}
+.lk{margin-top:6px}
+.seat{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;background:rgba(0,0,0,.18);border-radius:16px;padding:12px}
+.seat-cards{display:flex;flex-direction:column;align-items:center;gap:6px;flex:1}
+.hold{user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;touch-action:none;cursor:pointer}
+.hold .card{pointer-events:none}
+.hint{text-align:center;margin:0}
 .presets{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}.presets button{min-height:40px;padding:4px}
 .mebar{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;background:rgba(0,0,0,.25);border-radius:12px;padding:8px 12px}
 
@@ -175,7 +189,7 @@ function deal(s){
   for(let k=1;k<=n;k++){const p=ps[(di+k)%n];if(ok.has(p.pid))s.order.push(p.pid)} // dealer last
   const d=shuffle();s.hands={};for(const pid of s.order)s.hands[pid]=d.splice(0,2);
   s.deck=d;s.board=[];s.street='pre';s.bets={};s.contrib={};s.folded={};s.allin={};s.acted={};s.results=null;s.winners=null;
-  s.phase='play';s.hand=(s.hand||0)+1;
+  s.phase='play';s.hand=(s.hand||0)+1;s.peek={};s.looked={};
   const m=s.order.length,sbI=m===2?m-1:0,bbI=m===2?0:1; // heads-up: dealer posts small blind
   s.sbPid=s.order[sbI];s.bbPid=s.order[bbI];
   put(s,s.sbPid,s.settings.sb);put(s,s.bbPid,s.settings.bb);
@@ -247,10 +261,11 @@ function reduce(st,a){
     case 'start':if(!P||s.phase!=='lobby')return null;return deal(s)?s:null;
     case 'next':if(!P||s.phase!=='showdown')return null;return deal(s)?s:null;
     case 'lobby':if(!P||s.phase!=='showdown')return null;s.phase='lobby';return s;
+    case 'peek':{if(!P||s.phase!=='play'||!s.order.includes(a.pid)||s.folded[a.pid])return null;s.peek=s.peek||{};s.looked=s.looked||{};const on=!!a.on;if(!!s.peek[a.pid]===on)return null;s.peek[a.pid]=on;if(on)s.looked[a.pid]=true;return s}
   }
   if(!P||s.phase!=='play'||s.order[s.turn]!==a.pid)return null;
   const pid=a.pid,need=toCall(s,pid);
-  if(a.type==='fold'){s.folded[pid]=true;say(P.name+' folds.')}
+  if(a.type==='fold'){s.folded[pid]=true;if(s.peek)s.peek[pid]=false;say(P.name+' folds.')}
   else if(a.type==='check'){if(need>0)return null;say(P.name+' checks.')}
   else if(a.type==='call'){if(need<=0)return null;const x=put(s,pid,need);say(P.name+(s.allin[pid]?' calls all in ('+x+').':' calls '+x+'.'))}
   else if(a.type==='raise'){
@@ -267,13 +282,13 @@ function reduce(st,a){
     say(P.name+(wasBet?' raises to ':' bets ')+target+(isAllIn?' (all in)':'')+'.');
   }
   else return null;
-  s.acted[pid]=true;
+  s.acted[pid]=true;s.moves=(s.moves||0)+1;
   s.turn=nextFrom(s,s.turn);
   settle(s);
   return s;
 }
 
-let raiseTo=null,me={pid:null,name:''},code=null,state=null,myBank=null,sel={h:null,m:null},covered=false,ready=false,wasMyTurn=false;
+let peeking=false,raiseTo=null,me={pid:null,name:''},code=null,state=null,myBank=null,sel={h:null,m:null},covered=false,ready=false,wasMyTurn=false;
 /* ---------- the table runs on the host's phone; other phones connect to it by code (peer to peer) ---------- */
 const PREFIX='holdemnight-v1-';
 let peer=null,isHost=false,conn=null,status='',retry=null,wakeLock=null,showBank=false;
@@ -329,11 +344,21 @@ function botPick(g,pid){
   if(str>0.55||odds<str*0.5||(need<=g.settings.bb&&str>0.3))return{type:'call'};
   return{type:'fold'};
 }
+let peekTimers=[];
+function botPeeks(){
+  const g=H.game;if(!g||g.phase!=='play')return;
+  for(const pid of g.order){if(!isBot(pid)||(g.looked||{})[pid]||peekTimers.includes(pid))continue;peekTimers.push(pid);
+    const t=400+Math.random()*2500;
+    setTimeout(()=>{peekTimers=peekTimers.filter(x=>x!==pid);const g2=H.game;if(!g2||g2.phase!=='play'||(g2.looked||{})[pid])return;hostApply({pid,type:'peek',on:true});setTimeout(()=>hostApply({pid,type:'peek',on:false}),900+Math.random()*900)},t)}
+}
 function scheduleBots(){
-  clearTimeout(botTimer);const g=H.game;if(!isHost||!g)return;
-  if(g.phase!=='play'){for(const p of g.players)if(isBot(p.pid)&&(g.chips[p.pid]||0)<=0){botTimer=setTimeout(()=>hostApply({pid:p.pid,type:'topup'}),400);return}return}
+  botPeeks();
+  const g=H.game;if(!isHost||!g)return;
+  if(g.phase==='play'&&isBot(g.order[g.turn])&&botTimer&&botTimer.pid===g.order[g.turn]&&botTimer.hand===g.hand&&botTimer.moves===g.moves)return;
+  clearTimeout(botTimer&&botTimer.id);botTimer=null;
+  if(g.phase!=='play'){for(const p of g.players)if(isBot(p.pid)&&(g.chips[p.pid]||0)<=0){botTimer={id:setTimeout(()=>hostApply({pid:p.pid,type:'topup'}),400)};return}return}
   const pid=g.order[g.turn];if(!isBot(pid))return;
-  botTimer=setTimeout(()=>{const g2=H.game;if(!g2||g2.phase!=='play'||g2.order[g2.turn]!==pid)return;const mv=botPick(g2,pid);delete mv.s;hostApply({pid,...mv})},1300+Math.random()*900);
+  botTimer={pid,hand:g.hand,moves:g.moves,id:setTimeout(()=>{botTimer=null;const g2=H.game;if(!g2||g2.phase!=='play'||g2.order[g2.turn]!==pid)return;if(!(g2.looked||{})[pid]){hostApply({pid,type:'peek',on:true});hostApply({pid,type:'peek',on:false})}const mv=botPick(H.game,pid);delete mv.s;hostApply({pid,...mv})},1500+Math.random()*1200)};
 }
 function hostConnection(c){
   c.on('data',async m=>{
@@ -352,7 +377,7 @@ function hostConnection(c){
     if(m.t==='act'&&c.pid&&m.a&&typeof m.a==='object'){
       const a={...m.a,pid:c.pid};delete a.bank;delete a.topups;delete a.seq;
       if(a.type==='create')return;
-      if(!hostApply(a))c.send({t:'err',msg:"That move isn't allowed right now."});
+      if(!hostApply(a)&&a.type!=='peek')c.send({t:'err',msg:"That move isn't allowed right now."});
     }
   });
   c.on('close',()=>{if(c.pid&&H.conns.get(c.pid)===c)H.conns.delete(c.pid);render()});
@@ -410,8 +435,8 @@ function connectHost(name,pin){
 }
 function act(type,extra){
   const a={type,...(extra||{})};
-  if(isHost){a.pid=me.pid;if(!hostApply(a))toast("That move isn't allowed right now.");return}
-  if(!conn||!conn.open){toast('Not connected to the table yet.');return}
+  if(isHost){a.pid=me.pid;if(!hostApply(a)&&type!=='peek')toast("That move isn't allowed right now.");return}
+  if(!conn||!conn.open){if(type!=='peek')toast('Not connected to the table yet.');return}
   conn.send({t:'act',a});
 }
 function leave(forget){
@@ -452,7 +477,7 @@ function strip(s){
   const turnPid=s.phase==='play'?s.order[s.turn]:null,ch=s.chips||{},inHand=s.phase!=='lobby'&&s.order;
   return`<div class="players">${s.players.map(p=>{const dealt=inHand&&s.order.includes(p.pid),f=dealt&&s.folded&&s.folded[p.pid],ai=dealt&&s.allin&&s.allin[p.pid],bet=s.phase==='play'&&s.bets?s.bets[p.pid]||0:0;
   const tags=(s.phase!=='lobby'&&p.pid===s.dealerPid?'<span class="tag">D</span>':'')+(s.phase==='play'&&p.pid===s.sbPid?'<span class="tag lt">SB</span>':'')+(s.phase==='play'&&p.pid===s.bbPid?'<span class="tag lt">BB</span>':'')+(ai&&s.phase==='play'?'<span class="tag">all in</span>':'');
-  return`<div class="pl ${p.pid===turnPid?'turn':''} ${(inHand&&!dealt)||f?'out':''} ${p.pid===me.pid?'me':''}"><b>${esc(p.name)}</b><span class="chips">${fmt(ch[p.pid])}</span>${tags}${f?'<span class="dim small"> folded</span>':''}${bet?`<span class="bet">bet ${fmt(bet)}</span>`:''}</div>`}).join('')}</div>`;
+  return`<div class="pl ${p.pid===turnPid?'turn':''} ${(inHand&&!dealt)||f?'out':''} ${p.pid===me.pid?'me':''}"><b>${esc(p.name)}</b>${chipStack(ch[p.pid],false)}<span class="chips">${fmt(ch[p.pid])}</span>${tags}${p.pid!==me.pid?lookTag(s,p.pid):''}${f?'<span class="dim small"> folded</span>':''}${bet?`<span class="bet">bet ${fmt(bet)}</span>`:''}</div>`}).join('')}</div>`;
 }
 const topupBtn=s=>s.players.some(p=>p.pid===me.pid)?`<button class="ghost" id="topup">Top up ${fmt(TOPUP)} chips (you have ${fmt((s.chips||{})[me.pid])})</button>`:'';
 function lobby(s){
@@ -465,6 +490,29 @@ function lobby(s){
   <button id="start" ${eligible(s).length<2?'disabled':''}>Deal (${eligible(s).length} players)</button>${isHost&&s.players.length<10?'<button class="ghost" id="addbot">Add a computer player</button>':''}${topupBtn(s)}`:`<button id="joinThis">Join this game</button>`}
   ${hostTools()}<button class="ghost" id="leave">Leave</button>${rules}`;
 }
+
+/* chip stacks drawn to scale: each chip is 5 big blinds, stacked in columns of 10 */
+const CHIPC=[['#1c1c20','#e3b34c'],['#6b3fa0','#d9c7f0'],['#1f7a4a','#d7f0e1'],['#c8243a','#ffe1e5'],['#1d4f91','#d6e4f7'],['#f3efe2','#5c6b62']];
+function chipStack(n,big){
+  n=Math.max(0,Math.round(Number(n)||0));const unit=Math.max(1,((state&&state.settings&&state.settings.bb)||10)*5);
+  const W=big?28:16,H=big?8:5,G=big?3.6:2.4,per=10,maxCols=big?6:5;
+  let k=n>0?Math.max(1,Math.round(n/unit)):0;const over=Math.max(0,k-per*maxCols);k=Math.min(k,per*maxCols);
+  const cols=Math.ceil(k/per),w=Math.max(1,cols)*(W+3)+3,h=per*G+H+5;
+  if(!k)return`<svg class="stack" width="${W+6}" height="${h}" viewBox="0 0 ${W+6} ${h}" aria-label="No chips"><ellipse cx="${(W+6)/2}" cy="${h-3-H/2}" rx="${W/2}" ry="${H/2}" fill="none" stroke="#ffffff40" stroke-dasharray="2 2"/></svg>`;
+  let g='';for(let i=0;i<cols;i++){const x=3+i*(W+3)+W/2,m=Math.min(per,k-i*per),[c,e]=CHIPC[i%CHIPC.length];for(let j=0;j<m;j++){const y=h-3-H/2-j*G;g+=`<ellipse cx="${x}" cy="${y+1.2}" rx="${W/2}" ry="${H/2}" fill="#00000055"/><ellipse cx="${x}" cy="${y}" rx="${W/2}" ry="${H/2}" fill="${c}" stroke="${e}" stroke-width="1" stroke-dasharray="${(W/6).toFixed(1)} ${(W/10).toFixed(1)}"/>`}}
+  if(over)g+=`<text x="${w-2}" y="9" text-anchor="end" font-size="9" fill="#f3efe2">+${over}</text>`;
+  return`<svg class="stack" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" role="img" aria-label="${fmt(n)} chips">${g}</svg>`;
+}
+const eye=`<svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="12" r="3.2" fill="currentColor"/></svg>`;
+function lookTag(s,pid){if(!s.order||!s.order.includes(pid)||s.phase!=='play'||(s.folded||{})[pid])return'';if((s.peek||{})[pid])return`<span class="look now">${eye} looking</span>`;return(s.looked||{})[pid]?`<span class="look">${eye} has looked</span>`:`<span class="look dim">hasn't looked</span>`}
+function backs(s,pid,peeking){return`<div class="cards backs ${peeking?'peeking':''}">${cardEl(null,'mid')}${cardEl(null,'mid')}</div>`}
+function spotlight(s){
+  const pid=s.order[s.turn];const p=s.players.find(x=>x.pid===pid);if(!p)return'';
+  const bet=(s.bets||{})[pid]||0,ch=(s.chips||{})[pid]||0,need=toCall(s,pid);
+  return`<div class="spot"><div class="spot-h"><span class="dim small">Across the table</span><b>${esc(p.name)}'s go</b></div>
+  <div class="spot-b"><div>${backs(s,pid,(s.peek||{})[pid])}<div class="lk">${lookTag(s,pid)}</div></div>
+  <div class="spot-s">${chipStack(ch,true)}<span class="chips">${fmt(ch)}</span>${bet?`<span class="bet">bet ${fmt(bet)}</span>`:''}<span class="dim small">${need>0?'Facing '+fmt(need):'Can check'}</span></div></div></div>`;
+}
 function boardEl(s){const b=s.board||[];return`<div class="cards board">${[0,1,2,3,4].map(i=>b[i]?cardEl(b[i],'mid','disabled'):'<div class="card mid slot"></div>').join('')}</div>`}
 function table(s){
   const mine=s.hands&&s.hands[me.pid],inHand=!!mine&&s.order.includes(me.pid),myTurn=s.phase==='play'&&s.order[s.turn]===me.pid;
@@ -476,13 +524,16 @@ function table(s){
   let status=myTurn?'Your go':(turnP?esc(turnP.name)+"'s go":'');
   if(!inHand)status='You\'re sitting out this hand. '+status;else if(folded)status='You folded. '+status;
   const hn=mine&&(s.board||[]).length>=3?handName(best([...mine,...s.board])):preName(mine);
+  const pk=peeking&&inHand&&!folded;
   return`<div class="top"><h2>Hand ${s.hand} · ${({pre:'Pre-flop',flop:'Flop',turn:'Turn',river:'River'})[s.street]||''}</h2><span class="code">${esc(code)}</span></div>${meBar()}${strip(s)}
+  ${!myTurn&&turnP?spotlight(s):''}
   <div class="zone"><h3>Pot ${fmt(pot)}</h3>${boardEl(s)}</div>
   <p class="status ${myTurn?'go':''}">${status}</p>
   <p class="last">${esc((s.log||[])[0]||'')}</p>
-  ${inHand?`<div class="zone"><h3>Your cards${covered||folded?'':' · '+esc(hn)}</h3><div class="cards">${mine.map(c=>covered?cardEl(null):cardEl(c,folded?'dimmed':'','disabled')).join('')}</div>
-  <button class="ghost small" id="cover" style="min-height:36px">${covered?'Show my cards':'Hide my cards'}</button></div>`:''}
-  ${myTurn&&!covered?`<div class="acts">
+  ${inHand?`<div class="seat"><div class="seat-cards"><div class="cards hold" id="hold">${mine.map(c=>pk?cardEl(c,folded?'dimmed':'','disabled'):cardEl(null)).join('')}</div>
+    <p class="dim small hint">${folded?'You folded.':pk?esc(hn):'Press and hold your cards to look'}</p></div>
+    <div class="seat-s">${chipStack(stack,true)}<span class="chips">${fmt(stack)}</span>${myBet?`<span class="bet">bet ${fmt(myBet)}</span>`:''}</div></div>`:''}
+  ${myTurn?`<div class="acts">
     <button id="fold" class="ghost">Fold</button>
     ${need>0?`<button id="call">${need>=stack?'Call all in ('+fmt(stack)+')':'Call '+fmt(need)}</button>`:`<button id="check">Check</button>`}
     ${maxTo>s.curBet&&need<stack?`<div class="wide raise"><div class="top"><span>${s.curBet>0?'Raise to':'Bet'} <b id="rv">${fmt(raiseTo)}</b></span><span class="dim small">min ${fmt(minTo)} · max ${fmt(maxTo)}</span></div>
@@ -574,6 +625,11 @@ app.addEventListener('change',e=>{
   if(e.target.id==='restoreFile'&&isHost&&e.target.files[0]){e.target.files[0].text().then(t=>{const i=document.getElementById('restore');i.value=t;i.dispatchEvent(new Event('change',{bubbles:true}))});return}
   if(e.target.id==='restore'&&isHost){try{let d=JSON.parse(e.target.value);if(d&&d.bastardBragBank)d=d.bank;if(!d||typeof d!=='object')throw 0;for(const[k,a]of Object.entries(d)){if(a&&typeof a.chips==='number'&&typeof a.name==='string')H.bank[k]={name:String(a.name).slice(0,16),salt:String(a.salt||''),hash:String(a.hash||''),chips:Math.round(a.chips),topups:a.topups|0}}saveHost();broadcast();toast('Bank restored.')}catch(err){toast("That doesn't look like a backup.")}}
 });
+function setPeek(on){if(peeking===on)return;peeking=on;render.last=null;render();if(state&&state.phase==='play'&&state.hands&&state.hands[me.pid])act('peek',{on})}
+app.addEventListener('pointerdown',e=>{if(e.target.closest('#hold')){e.preventDefault();setPeek(true)}});
+for(const t of['pointerup','pointercancel','blur'])window.addEventListener(t,()=>setPeek(false));
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState!=='visible')setPeek(false)});
+app.addEventListener('contextmenu',e=>{if(e.target.closest('#hold'))e.preventDefault()});
 app.addEventListener('input',e=>{if(e.target.id==='rr'){raiseTo=+e.target.value;const s=state,mx=+e.target.max;document.getElementById('rv').textContent=fmt(raiseTo);document.getElementById('raise').textContent=raiseTo===mx?'All in '+fmt(mx):(s&&s.curBet>0?'Raise to ':'Bet ')+fmt(raiseTo)}});
 app.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.id==='jc')document.getElementById('join').click()});
 ready=true;
