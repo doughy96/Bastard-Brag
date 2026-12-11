@@ -427,7 +427,7 @@ async function startHost(name,pin){
   me.pid=r.pid;me.name=r.acc.name;isHost=true;
   let saved=null;try{saved=JSON.parse(LS.get('isle.table')||'null')}catch(e){}
   H.code=saved&&saved.code&&saved.game?saved.code:newCode();code=H.code;
-  if(saved&&saved.code===H.code&&saved.game&&saved.game.host===me.pid)H.game=saved.game;else{H.game=null;hostApply({pid:me.pid,type:'create',code:H.code})}
+  if(saved&&saved.code===H.code&&saved.game&&saved.game.host===me.pid){H.game=saved.game;if(H.game.hexes&&!H.game.docks){const dt=shuf(DOCK_TYPES.slice());H.game.docks=DOCK_EDGES.map((e,i)=>({e,t:dt[i]}));saveHost()}}else{H.game=null;hostApply({pid:me.pid,type:'create',code:H.code})}
   if(H.game.phase==='lobby'&&!H.game.players.some(p=>p.pid===me.pid))hostApply({pid:me.pid,type:'join'});
   LS.set('isle.session',JSON.stringify({role:'host',name,pin}));
   status='Opening the table…';broadcast();scheduleBots();openHostPeer(0);
