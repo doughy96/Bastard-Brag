@@ -476,7 +476,7 @@ function home(){
   <div class="panel"><label>Join a table<input id="jc" class="code-in" maxlength="4" autocomplete="off" placeholder="CODE"></label>
   <button id="join">Join table</button></div>
   <div class="panel"><p class="dim small">Hosting? Your phone runs the table and keeps everyone's chip balances, so keep this page open with the screen on.</p>
-  <button id="host" class="ghost">Host a table on this phone</button></div>${rules}`;
+  <button id="host" class="ghost">Host a table on this phone</button></div>${rules}<p class="dim small" style="margin-top:4px">More games: <a style="color:inherit" href="brag.html">Bastard Brag</a> · <a style="color:inherit" href="island.html">Tidebreak (island trading)</a></p>`;
 }
 function strip(s){
   const turnPid=s.phase==='play'?s.order[s.turn]:null,ch=s.chips||{},inHand=s.phase!=='lobby'&&s.order;

@@ -4,3 +4,4 @@ Phone card games for friends at the same table. One phone hosts and the others j
 
 - Texas Hold'em: https://doughy96.github.io/Bastard-Brag/
 - Bastard Brag: https://doughy96.github.io/Bastard-Brag/brag.html
+- Tidebreak (hex island building and trading): https://doughy96.github.io/Bastard-Brag/island.html
