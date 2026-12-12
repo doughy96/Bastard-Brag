@@ -143,6 +143,7 @@ details ul{padding-left:18px;margin:6px 0}
 .games a{color:var(--dim)}
 @media(prefers-reduced-motion:reduce){*{animation:none!important}}
 .mods{display:flex;flex-direction:column;gap:8px;margin:6px 0 10px}.mod{flex-direction:row;align-items:flex-start;gap:10px;color:var(--ink)}.mod input{width:22px;min-height:22px;height:22px;flex:0 0 22px;margin-top:2px;padding:0}
+.guide{background:rgba(0,0,0,.25);border:1px solid var(--line);border-radius:14px;padding:8px 10px;margin:6px 0}.guide p{margin:6px 0 0}.gsteps{display:flex;gap:4px;flex-wrap:wrap;align-items:center}.gs{font-size:12px;padding:3px 8px;border-radius:999px;background:rgba(255,255,255,.07);color:var(--dim)}.gs.on{background:var(--gold);color:#2a1a0c;font-weight:700}.gs.done{opacity:.55}.ga{color:var(--dim);font-size:12px}.gx{margin-left:auto;min-height:26px;padding:2px 8px;flex:0 0 auto}
 </style>
 </head>
 <body>
@@ -871,7 +872,7 @@ async function login(name,pin){
 }
 function viewFor(pid){
   const g=H.game;if(!g)return null;const v=clone(g);
-  delete v.deck;v.deckLeft=(g.deck||[]).length;if(v.bag){v.bagLeft=v.bag.length;delete v.bag}
+  delete v.deck;v.deckLeft=(g.deck||[]).length;v.canUndo=!!(H.undo&&H.undo.length&&H.undo[H.undo.length-1].pid===pid);if(v.bag){v.bagLeft=v.bag.length;delete v.bag}
   if(g.fog&&g.fog.length){v.hexes=g.hexes.map((h,i)=>hidden(g,i)?{res:'fog',num:0}:h);v.isle={...g.isle};for(const i of g.fog)delete v.isle[i];v.docks=(g.docks||[]).filter(d=>!E[d.e].h.some(i=>hidden(g,i)));v.fog=[]}if(v.decks){v.decksLeft={};for(const t in g.decks)v.decksLeft[t]=g.decks[t].length;delete v.decks}if(g.hands){v.bank={};for(const r of RES)v.bank[r]=bankLeft(g,r)}
   if(g.hands){v.counts={};v.tcount={};for(const p of g.order){v.counts[p]=handTotal(g.hands[p]);v.tcount[p]=g.totems[p].length}
     v.hands={};if(g.hands[pid])v.hands[pid]=g.hands[pid];
@@ -888,7 +889,8 @@ function broadcast(){
 }
 function hostApply(a){
   const acc=H.acc[a.pid];if(acc&&a.type==='join')a.name=acc.name;
-  const prev=H.game;const nx=reduce(a.type==='create'?null:prev,a);if(!nx)return false;
+  if(a.type==='undo')return hostUndo(a.pid);
+  const prev=H.game;const nx=reduce(a.type==='create'?null:prev,a);if(!nx)return false;trackUndo(prev,nx,a);
   if(prev&&prev.phase==='play'&&nx.phase==='over'){for(const p of nx.order){const ac=H.acc[p];if(ac){ac.games=(ac.games|0)+1;if(p===nx.winner)ac.wins=(ac.wins|0)+1}}nx.games=(nx.games|0)+1}
   H.game=nx;saveHost();broadcast();scheduleBots();return true;
 }
@@ -1460,13 +1462,67 @@ function twPanel(s,h,sbp){if(!s.mods)return'';const pid=me.pid;let out='';
   if(s.carts&&s.carts[pid]){const c=s.carts[pid],left=c.spd-(s.cartMoved||0),si=(s.sites||[]).indexOf(c.v);
     out+=`<div class="panel"><b>🛒 Handcart</b> <span class="small dim">${si>=0?'at the '+SITE[si].i+' '+SITE[si].n:'on the road'} · carrying ${c.load!=null?SITE[c.load].i+' '+SITE[c.load].n+' cargo':'nothing'} · ${sbp?c.spd:left}/${c.spd} steps</span><p class="small dim">Roll along any bridges. Cargo from one site delivered to another earns 1 🪙 and counts toward points.</p><div class="row">${sbp?'':`<button class="sm ${ui.mode==='cart'?'':'ghost'}" data-mode="cart" ${left>0?'':'disabled'}>Move cart</button>`}<button class="sm ghost" id="cartUp" ${c.spd<6&&afford(h,CARTUP)?'':'disabled'}>Faster cart ${costHtml(CARTUP)}</button></div></div>`}
   return out}
+/* ---------- Turn guide and undo ---------- */
+H.undo=[];
+const UNDOABLE=['build','bank','move','warrior','wmove','cart','cartup','coinbuy','improve','guard','wall','train','wake'];
+function trackUndo(prev,nx,a){
+  const ok=prev&&(prev.phase==='play'||prev.phase==='setup')&&nx.phase===prev.phase&&UNDOABLE.includes(a.type)&&a.pid===curPid(prev)&&curPid(nx)===a.pid&&nx.step===prev.step&&nx.turnNo===prev.turnNo&&(prev.setup||{}).i===(nx.setup||{}).i&&JSON.stringify(prev.fog||[])===JSON.stringify(nx.fog||[])&&!isBot(a.pid);
+  if(ok){H.undo.push({pid:a.pid,g:prev});if(H.undo.length>20)H.undo.shift()}else H.undo=[];
+}
+function hostUndo(pid){const top=H.undo[H.undo.length-1],G=H.game;if(!top||!G||top.pid!==pid||curPid(G)!==pid||G.turnNo!==top.g.turnNo||G.phase!==top.g.phase)return false;
+  H.undo.pop();const g=clone(top.g);g.log=[`↩️ ${nameOf(g,pid)} takes back a move`,...G.log].slice(0,40);g.seq=G.seq;g.fresh=null;g.gain=null;g.stole=null;
+  H.game=g;saveHost();broadcast();scheduleBots();return true}
+ui.guide=LS.get('isle.guide')!=='0';
+function turnGuide(s,h){
+  const pid=me.pid;if(!(s.order||[]).includes(pid)||s.phase==='over')return'';
+  if(!ui.guide)return`<p class="small" style="text-align:center;margin:2px 0"><button class="ghost sm" id="guideOn">🧭 Show turn guide</button></p>`;
+  const mine=curPid(s)===pid,st=s.step;let steps=[],cur=-1,tip='';const chip=(t,i)=>`<span class="gs ${i===cur?'on':i<cur?'done':''}">${t}</span>`;
+  const voy=s.map==='voyages';
+  if(s.phase==='setup'){steps=['Place a hut',voy?'Bridge or canoe next to it':'Bridge next to it'];cur=mine?(s.setup.need==='hut'?0:1):-1;
+    tip=mine?(s.setup.need==='hut'?'Glowing corners are legal spots. Corners touching several numbers, especially 6 and 8, pay out most often.':'Point your route toward your next hut spot or a new island.'):`Waiting for ${esc(nameOf(s,curPid(s)))} to place.`}
+  else if(st==='sbp'){steps=['🔨 Build (no trades or cards)','Done'];cur=mine?0:-1;tip=mine?'Special build: you may build with the cards in hand before the next player rolls.':`${esc(nameOf(s,curPid(s)))} is having a special build.`}
+  else{steps=['🎲 Roll','Resolve','🤝 Trade & 🔨 build','End turn'];
+    const res={discard:1,storm:1,steal:1,gold:1,pillage:1,cards:1,relocate:1,vote:1,trail:1};cur=!mine?-1:st==='roll'?0:res[st]?1:st==='main'?2:-1;
+    if(!mine){const need=(s.discard||{})[pid]?'drop cards to the storm':(s.goldPick||{})[pid]?'pick your treasure':(st==='vote'&&s.vote&&s.vote.bids[pid]==null)?'make your pilgrim offer (or offer nothing)':(st==='trail'&&s.trail&&s.trail.p===pid)?'place the pilgrim':(s.pillage||{})[pid]?'pick a lodge to lose':(s.cardDrop||{})[pid]?'put back a card':(st==='relocate'&&s.relocate&&s.relocate.p===pid)?'move your guardian':'';
+      tip=need?`<b>Your move:</b> ${need}.`:`It's ${esc(nameOf(s,curPid(s)))}'s turn. You can send them a trade offer below.`}
+    else if(st==='roll')tip='Tap Roll the dice. '+(((s.totems||{})[pid]||[]).some(t=>t.k==='storm'&&t.t<s.turnNo)&&!s.usedTotem?'You could play a storm caller first.':'');
+    else if(res[st])tip='Finish what the roll asks (see above), then you can trade and build.'}
+  let afford='';
+  if(mine&&(st==='main'||st==='sbp')){const c=count(s,pid),can=[];
+    if(afford_(h,COST.bridge)&&c.bridge<LIMIT.bridge&&E.some((_,e)=>bridgeOk(s,e,pid)))can.push('🌉 bridge');
+    if(voy&&afford_(h,COST.ship)&&c.ship<LIMIT.ship&&E.some((_,e)=>shipOk(s,e,pid)))can.push('🛶 canoe');
+    if(afford_(h,COST.hut)&&c.hut<LIMIT.hut&&V.some((_,v)=>hutOk(s,v,pid,false)))can.push('🛖 hut');
+    if(afford_(h,COST.lodge)&&c.lodge<LIMIT.lodge&&V.some((_,v)=>lodgeOk(s,v,pid)))can.push('🏯 lodge');
+    if(!s.chiefs&&afford_(h,COST.totem)&&s.deckLeft>0)can.push('🗿 totem card');
+    if(s.chiefs){if(lodgesOf(s,pid).length&&TRACKS.some(t=>(s.lv[pid][t]||0)<5&&(h[TRACK[t].c]||0)>=(s.lv[pid][t]||0)+1))can.push('🏯 lodge upgrade');
+      if(afford_(h,GCOST.guard)&&guardAt(s,pid,1)<2&&V.some((_,v)=>guardOk(s,v,pid)))can.push('🛡️ guardian');
+      if(afford_(h,GCOST.wall)&&wallsOf(s,pid)<3&&lodgesOf(s,pid).some(v=>!s.huts[v].w))can.push('🪵 palisade')}
+    if(s.warriors&&afford_(h,WCOST)&&warriorsOf(s,pid).length<WARRIORS&&V.some((_,v)=>warriorOk(s,v,pid)))can.push('🗡️ warrior');
+    const extra=[];
+    if(st==='main'){const tt=((s.totems||{})[pid]||[]).filter(t=>t.k!=='idol'&&t.t<s.turnNo);if(tt.length&&!s.usedTotem)extra.push(`play a card (${tt.length})`);
+      if(s.pearls&&pearlSum(s,pid)>=2)extra.push(`spend pearls (${pearlSum(s,pid)})`);
+      if(coinsOn(s)&&(s.coins[pid]||0)>=2&&(s.coinBuys||0)<2)extra.push(`buy with coins (${s.coins[pid]})`);
+      if(s.carts&&s.carts[pid]&&s.carts[pid].spd-(s.cartMoved||0)>0)extra.push('move your cart');
+      if(s.raid&&!s.fought&&Object.keys(s.raid).some(k=>s.raid[k]>0&&myWarriorsAt(s,+k,pid).length>=s.raid[k]))extra.push('fight raiders');
+      if(voy&&!s.movedShip&&Object.keys(s.ships||{}).some(e=>openShip(s,+e,pid)))extra.push('move a canoe');
+      if(s.black===pid)extra.push('pass the black pearl')}
+    if(s.free>0)afford=`<b>Free route:</b> place ${s.free} free bridge${s.free>1?'s':''} or canoe${s.free>1?'s':''} first.`;
+    else{afford=can.length?`<b>You can build:</b> ${can.join(', ')}.`:'<b>Nothing to build yet.</b>';
+      if(!can.length&&st==='main'){const best=kinds(s).filter(r=>(h[r]||0)>=rate(s,pid,r)).sort((a,b)=>rate(s,pid,a)-rate(s,pid,b))[0];afford+=best?` Try the bank: ${rate(s,pid,best)}${RI[best]||best} for 1 of anything (tap Trade).`:' Offer the table a trade, or end your turn.'}
+      if(extra.length)afford+=`<br><b>Also:</b> ${extra.join(', ')}.`}
+    if(st==='main'&&!can.length&&!extra.length&&!s.free)cur=3}
+  return`<div class="guide"><div class="gsteps">${steps.map(chip).join('<span class="ga">›</span>')}<button class="ghost sm gx" id="guideOff" title="Hide the turn guide">✕</button></div>${tip?`<p class="small">${tip}</p>`:''}${afford?`<p class="small">${afford}</p>`:''}${s.canUndo&&mine?'<p class="small dim">Changed your mind? Tap ↩️ Undo under the map to take back builds, moves and bank trades from this turn.</p>':''}</div>`;
+}
+const afford_=(h,c)=>afford(h||{},c);
 function game(s){
   const pid=me.pid,h=(s.hands||{})[pid]||emptyHand(),mine=curPid(s)===pid,c=count(s,pid);
   const fresh=s.rolls!==ui.lastRolls;
   let html=`<div class="top"><h2>Tide<span style="color:var(--gold)">break</span></h2><span class="code">${esc(code)}</span></div>${status?`<p class="status">${esc(status)}</p>`:''}`;
   html+=playersStrip(s);
   html+=`<p class="status ${mine||(s.discard||{})[pid]?'me':''}">${statusLine(s)}</p>`;
+  html+=turnGuide(s,h);
   html+=`<div class="boardwrap">${boardSvg(s,{...targets(s),fresh})}</div>`;
+  if(s.canUndo&&curPid(s)===pid)html+=`<div class="acts"><button class="ghost" id="undo">↩️ Undo last move</button></div>`;
   if(s.phase==='setup'&&s.map==='voyages'&&curPid(s)===pid&&s.setup.need==='bridge')html+=routeToggle();
   if(s.phase==='play')html+=awardsBar(s)+twBar(s);
   if(s.phase==='play'&&s.chiefs)html+=krakenBar(s);
@@ -1657,6 +1713,8 @@ app.addEventListener('click',e=>{
   if(b.dataset.black)return act('passblack',{target:b.dataset.black});
   if(b.dataset.coin)return act('coinbuy',{r:b.dataset.coin});
   if(b.id==='cartUp')return act('cartup');
+  if(b.id==='undo')return act('undo');
+  if(b.id==='guideOff'||b.id==='guideOn'){ui.guide=b.id==='guideOn';LS.set('isle.guide',ui.guide?'1':'0');render();return}
   if(b.id==='voteGo'||b.id==='voteNone'){const v=b.id==='voteGo'?ui.vote:{};ui.vote={};return act('vote',{fruit:v.fruit||0,fish:v.fish||0})}
   if(!isHost)return;
   if(b.id==='addbot'){addBot();return}
