@@ -144,6 +144,14 @@ details ul{padding-left:18px;margin:6px 0}
 @media(prefers-reduced-motion:reduce){*{animation:none!important}}
 .mods{display:flex;flex-direction:column;gap:8px;margin:6px 0 10px}.mod{flex-direction:row;align-items:flex-start;gap:10px;color:var(--ink)}.mod input{width:22px;min-height:22px;height:22px;flex:0 0 22px;margin-top:2px;padding:0}
 .guide{background:rgba(0,0,0,.25);border:1px solid var(--line);border-radius:14px;padding:8px 10px;margin:6px 0}.guide p{margin:6px 0 0}.gsteps{display:flex;gap:4px;flex-wrap:wrap;align-items:center}.gs{font-size:12px;padding:3px 8px;border-radius:999px;background:rgba(255,255,255,.07);color:var(--dim)}.gs.on{background:var(--gold);color:#2a1a0c;font-weight:700}.gs.done{opacity:.55}.ga{color:var(--dim);font-size:12px}.gx{margin-left:auto;min-height:26px;padding:2px 8px;flex:0 0 auto}
+
+.coach{position:relative;z-index:5;border-radius:14px;animation:coachp 1.3s ease-in-out infinite}
+.coachb{border-radius:18px}
+@keyframes coachp{0%,100%{box-shadow:0 0 0 2px var(--gold),0 0 10px 2px rgba(255,210,63,.55)}50%{box-shadow:0 0 0 4px var(--gold),0 0 26px 8px rgba(255,210,63,.35)}}
+#coach{position:absolute;z-index:60;pointer-events:none;background:#fff6dc;color:#2a1a0c;border-radius:14px;padding:10px 12px 8px;box-shadow:0 8px 24px rgba(0,0,0,.45);font-size:14px;line-height:1.35;animation:pop .25s ease-out}
+#coach .cb{display:flex;gap:6px;justify-content:flex-end;margin-top:6px}#coach .cb button{pointer-events:auto;min-height:30px;padding:4px 10px;font-size:12px;color:#2a1a0c;border-color:rgba(42,26,12,.35);background:transparent;flex:0 0 auto}
+#coach .ca{position:absolute;bottom:-8px;width:16px;height:16px;margin-left:-8px;background:#fff6dc;transform:rotate(45deg)}#coach.below .ca{bottom:auto;top:-8px}
+@media (prefers-reduced-motion:reduce){.coach,#coach{animation:none}.coach{box-shadow:0 0 0 3px var(--gold)}}
 </style>
 </head>
 <body>
@@ -1232,6 +1240,7 @@ const rules=`<details><summary>How to play</summary><ul>
 <li>The map: a home island, three islands in sight across open sea, and fog over the rest. Reach a fogged tile with a bridge or canoe to reveal it: land pays you 1 of its resource on the spot, and every island has its own harbours. Canoes 🛶 (${costHtml(COST.ship)}) are sea routes: they must join your hut or another canoe, and they count toward the Longest causeway (a run can switch between bridges and canoes only at your own hut). Once per turn you can move a canoe at the open end of your sea route. Your first hut on each new islet is worth +2. Treasure coves 💰 pay any resource you pick. On a 7 you can send the storm to land or the raider 🏴‍☠️ to sea: canoes can't be built or moved next to the raider, and it pinches from a canoe owner beside it.</li>
 
 <li>Every game has 5 seats; computer players fill any empty ones. After each turn comes a <b>special build</b>: each other player in turn may build (no trading, cards or moving), then taps Done. You can only win on your own turn.</li>
+<li>New to it? The turn guide lights up the next button or map spot and tells you what it does. Tap Not now to skip a tip, or Hide guide to turn it off (🧭 Show turn guide brings it back).</li>
 <li>On your go, roll two dice. Every tile with that number pays out to the huts on its corners (1 card) and lodges (2 cards).</li>
 <li>Build: bridge ${costHtml(COST.bridge)}, hut ${costHtml(COST.hut)} (1 point, two corners away from any other hut, on your bridge), lodge ${costHtml(COST.lodge)} (upgrade a hut, 2 points), guardian and palisade (see Chieftains below).</li>
 <li>Roll a 7 and a storm hits: anyone holding more than 7 cards loses half, then the roller moves the storm ⛈️ onto a tile (it stops producing) and pinches a card from someone living there.</li>
@@ -1535,6 +1544,76 @@ function turnGuide(s,h){
   return`<div class="guide"><div class="gsteps">${steps.map(chip).join('<span class="ga">›</span>')}<button class="ghost sm gx" id="guideOff" title="Hide the turn guide">✕</button></div>${tip?`<p class="small">${tip}</p>`:''}${afford?`<p class="small">${afford}</p>`:''}${s.canUndo&&mine?'<p class="small dim">Changed your mind? Tap ↩️ Undo under the map to take back builds, moves and bank trades from this turn.</p>':''}</div>`;
 }
 const afford_=(h,c)=>afford(h||{},c);
+/* ---------- Turn coach: walks you through your turn by lighting up the next button ---------- */
+ui.coachSkip=new Set();ui.coachTurn=null;ui.coachKey=null;
+const BUILD_TIPS={
+  lodge:['🏯','Upgrade a hut to a lodge: 2 points, and double resources (plus goods on timber, shells and stone). Tap Lodge, then one of your glowing huts.'],
+  hut:['🛖','You can build a hut (1 point). Tap Hut, then a glowing corner at the end of your bridges.'],
+  guard:['🛡️','Post a guardian: guardians fight off the kraken and the raiders. Tap Guardian, then a glowing corner on your route.'],
+  ship:['🛶','Build a canoe to reach other islands (first hut on a new island is +2). Tap Canoe, then a glowing sea edge.'],
+  bridge:['🌉','Build a bridge to reach new corners for huts. Tap Bridge, then a glowing edge.'],
+  wall:['🪵','Add a palisade to a lodge: you can hold 2 more cards when a 7 is rolled. Tap Palisade, then the lodge.']};
+function coachPlan(s){
+  const pid=me.pid;if(!ui.guide||!s||s.phase!=='play'||!(s.order||[]).includes(pid))return[];
+  const tk=s.turnNo+':'+curPid(s);if(ui.coachTurn!==tk){ui.coachTurn=tk;ui.coachSkip=new Set()}
+  const mine=curPid(s)===pid,st=s.step,P=(key,sel,tip,o={})=>({key,sel,tip,...o}),board=(key,tip)=>P(key,'.boardwrap',tip,{board:1});
+  // Prompts that can come up on anyone's turn
+  if(st==='discard'&&(s.discard||{})[pid])return[P('discard','#discard',`⛈️ The storm hits! Use + to choose ${s.discard[pid]} cards to drop, then tap Drop.`,{up:'.panel'})];
+  if(st==='gold'&&(s.goldPick||{})[pid])return[P('gold','#goldPick','💰 Treasure! Use + to pick your resources, then tap Take.',{up:'.panel'})];
+  if(st==='vote'&&s.vote&&s.vote.bids&&s.vote.bids[pid]==null)return[P('vote','#voteGo','🚶 Pilgrim vote: offer fruit and fish with + and tap Offer, or offer nothing. The biggest offer places the next pilgrim.',{up:'.panel'})];
+  if(st==='trail'&&s.trail&&s.trail.p===pid)return[board('trail','🚶 You won the vote: tap a glowing edge to place the pilgrim.')];
+  if(st==='pillage'&&(s.pillage||{})[pid])return[board('pillage','💥 The kraken attacks! Tap the glowing lodge you will lose.')];
+  if(st==='cards'&&(s.cardDrop||{})[pid])return[P('cards','[data-drop]','📜 You can hold 4 cards: tap Put back on the one you want to lose.',{up:'.panel'})];
+  if(st==='relocate'&&s.relocate&&s.relocate.p===pid)return[board('relocate','🛡️ Tap a glowing corner on your route for your guardian.')];
+  if(s.offer&&!mine)return[P('offer','#acceptOffer',`🤝 ${esc(nameOf(s,s.offer.from))} wants to trade with you. Accept or decline.`)];
+  if(!mine)return[];
+  if(st==='roll')return[P('fortune','[data-play]:not([disabled])','🔮 You could play this card before you roll.',{skip:1}),P('roll','#roll','🎲 Your turn! Tap Roll the dice. Every tile showing the number pays the huts and lodges around it.')];
+  if(st==='storm')return[board('storm',s.map==='voyages'?'⛈️ Tap a land tile to send the storm (it stops producing), or a sea tile to send the raider.':'⛈️ Tap a tile to send the storm there.')];
+  if(st==='steal')return[P('steal','[data-steal]','🫳 Pick who to pinch a card from.',{up:'.acts'})];
+  if(st!=='main'&&st!=='sbp')return[];
+  if(s.offer&&s.offer.from===pid)return[P('wait','#cancelOffer','🤝 Your offer is out. Wait for an answer, or cancel it.')];
+  if(s.free>0)return[board('free',`🌉 Free route: tap a glowing edge to place ${s.free} free bridge${s.free>1?'s':''} or canoe${s.free>1?'s':''}.`)];
+  if(ui.pick!=null)return[];
+  if(ui.mode){const m=ui.mode;const tip=m.startsWith('card:')?'📜 Tap a glowing spot on the map for your card.':m==='fight'?'⚔️ Tap a glowing tile to drive off its raiders.':m==='cart'?'🛒 Tap a glowing corner to roll your cart there.':m==='gmove'?'🛡️ Tap a glowing corner along your route.':m==='move'?(ui.moveFrom==null?'🧭 Tap one of your glowing canoes.':'🧭 Now tap where it should go.'):`👆 Tap a glowing ${m==='bridge'||m==='ship'?'edge':'corner'} on the map. Tap Cancel below to change your mind.`;return[board('mode:'+m,tip)]}
+  if(ui.trade){ui.coachSkip.add('trade');return[P('trading','#closeTrade','🤝 Choose what to give and what you want. Trade with the bank, or send the offer to the table. Tap Close when you are done.',{up:'.panel'})]}
+  const out=[];
+  for(const k of['lodge','hut','guard','ship','bridge','wall'])out.push(P('b:'+k,`.build [data-mode="${k}"]:not([disabled])`,`${BUILD_TIPS[k][0]} ${BUILD_TIPS[k][1]}`,{skip:1}));
+  out.push(P('imp','[data-imp]:not([disabled])','📈 You have the goods to raise a lodge track. Level 3 unlocks a power, and the first to level 4 gets a Great hall (+2).',{skip:1}));
+  if(st==='main'){
+    out.push(P('play','[data-play]:not([disabled])',"📜 You can play a chief's card this turn.",{skip:1}));
+    out.push(P('fight','[data-mode="fight"]:not([disabled])','⚔️ Your awake guardians can drive raiders off a tile for captives (2 captives = 1 point).',{skip:1}));
+    out.push(P('cart','[data-mode="cart"]:not([disabled])','🛒 Move your handcart: carry cargo from one site to another for coins and points.',{skip:1}));
+    out.push(P('coin','[data-coin]:not([disabled])','🪙 Swap 2 coins for a resource you need.',{skip:1}));
+    out.push(P('pearl','[data-pearl]:not([disabled])','🦪 Spend pearls on a favour.',{skip:1}));
+    out.push(P('black','[data-black]','🖤 Pass the black pearl on, so you need 1 point less to win.',{skip:1}));
+    out.push(P('trade','#openTrade','🤝 Short of something? Tap Trade to swap with the bank or offer the table a deal.',{skip:1}))}
+  out.push(P('end','#endTurn',st==='sbp'?'🔨 Special build: build now if you like, or tap Done building.':'✅ All done? Tap End turn and the next player rolls.'));
+  return out;
+}
+function coachClear(){document.querySelectorAll('.coach').forEach(e=>e.classList.remove('coach','coachb'));const b=document.getElementById('coach');if(b)b.remove()}
+function coachApply(){
+  const plan=coachPlan(state);let it=null,el=null;
+  for(const p of plan){if(p.skip&&ui.coachSkip.has(p.key))continue;const e=app.querySelector(p.sel);if(!e||e.offsetParent===null)continue;it=p;el=p.up?(e.closest(p.up)||e):e;break}
+  if(!it){coachClear();ui.coachKey=null;return}
+  let b=document.getElementById('coach');
+  if(b&&b.dataset.key===it.key&&!el.classList.contains('coach')){document.querySelectorAll('.coach').forEach(e=>e.classList.remove('coach','coachb'));el.classList.add('coach');if(it.board)el.classList.add('coachb')}
+  if(!b||b.dataset.key!==it.key){coachClear();el.classList.add('coach');if(it.board)el.classList.add('coachb');
+    b=document.createElement('div');b.id='coach';b.dataset.key=it.key;b.setAttribute('role','status');
+    b.innerHTML=`<div class="ct">${it.tip}</div><div class="cb">${it.skip?'<button class="sm ghost" data-c="skip">Not now</button>':''}<button class="sm ghost" data-c="off">Hide guide</button></div><span class="ca"></span>`;
+    b.onclick=e=>{const t=e.target.closest('button');if(!t)return;if(t.dataset.c==='skip'){ui.coachSkip.add(it.key);coachApply()}else{ui.guide=false;LS.set('isle.guide','0');coachClear();render.last=null;render()}};
+    document.body.appendChild(b)}
+  coachPlace(el,b);
+  if(ui.coachKey!==it.key||Date.now()<(ui.coachUntil||0)){if(ui.coachKey!==it.key){ui.coachKey=it.key;ui.coachUntil=Date.now()+1200}const r=el.getBoundingClientRect(),br=b.getBoundingClientRect();const top=Math.min(r.top,br.top)+scrollY,bot=Math.max(r.bottom,br.bottom)+scrollY,vh=innerHeight;
+    const y=bot-top<vh-40?top-(vh-(bot-top))/2:top-20;if(Math.abs(y-scrollY)>30||top<scrollY||bot>scrollY+vh)window.scrollTo({top:Math.max(0,y),behavior:'smooth'})}
+}
+function coachPlace(el,b){
+  const r=el.getBoundingClientRect(),w=Math.min(340,innerWidth-16);b.style.width=w+'px';const bh=b.offsetHeight;
+  const cx=r.left+r.width/2;let left=Math.max(8,Math.min(innerWidth-w-8,cx-w/2));
+  const top=r.top+scrollY,above=top-bh-14>=8;
+  b.style.left=left+scrollX+'px';b.style.top=(above?top-bh-14:top+r.height+14)+'px';b.classList.toggle('below',!above);
+  const a=b.querySelector('.ca');a.style.left=Math.max(14,Math.min(w-14,cx-left))+'px';
+}
+addEventListener('resize',()=>{const b=document.getElementById('coach'),el=document.querySelector('.coach');if(b&&el)coachPlace(el,b)});
 function game(s){
   const pid=me.pid,h=(s.hands||{})[pid]||emptyHand(),mine=curPid(s)===pid,c=count(s,pid);
   const fresh=s.rolls!==ui.lastRolls;
@@ -1650,6 +1729,7 @@ function render(){
   if(ui.mode!=='move')ui.moveFrom=null;
   if(ui.mode!=='gmove'&&!(state&&state.guards&&state.guards[ui.gsel]))ui.gsel=null;
   render.wasMine=myTurn;
+  try{coachApply()}catch(e){console.error(e)}
 }
 function creds(){
   const n=(document.getElementById('nm').value||'').trim().slice(0,16),p=(document.getElementById('pin').value||'').trim();
@@ -1755,7 +1835,7 @@ ready=true;
   render();
 })();
 setInterval(()=>{if(isHost)render()},5000);
-window.__tb={H,reduce,hostApply,V,E,HEX,get state(){return state},me,addBot,act,botMove,botJob,ui,render,broadcast,produce,
+window.__tb={H,trailEdges,reduce,hostApply,V,E,HEX,get state(){return state},me,addBot,act,botMove,botJob,ui,render,broadcast,produce,
   kinds,count,vp,RES,COM,LIMIT,TRACKS,guardsOf,lodgesOf,wallsOf,curPid,useMap,hutOk,longest,get geo(){return{V,E,HEX}},stopBots(){botPaused=true;clearTimeout(botT)},STARTER,PIP,MODS,twVP,VOY,TW,hexAt,makeVoyages,BEGIN};
 }
 </script>
