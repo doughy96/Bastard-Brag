@@ -876,7 +876,7 @@ async function login(name,pin){
   return{pid:k,acc:H.acc[k],isNew:true};
 }
 function viewFor(pid){
-  const g=H.game;if(!g)return null;const v=clone(g);
+  const g=H.game;if(!g)return null;useMap(g.map);const v=clone(g);
   delete v.deck;v.deckLeft=(g.deck||[]).length;v.canUndo=!!(H.undo&&H.undo.length&&H.undo[H.undo.length-1].pid===pid);if(v.bag){v.bagLeft=v.bag.length;delete v.bag}
   if(g.fog&&g.fog.length){v.hexes=g.hexes.map((h,i)=>hidden(g,i)?{res:'fog',num:0}:h);v.isle={...g.isle};for(const i of g.fog)delete v.isle[i];v.docks=(g.docks||[]).filter(d=>!E[d.e].h.some(i=>hidden(g,i)));v.fog=[]}if(v.decks){v.decksLeft={};for(const t in g.decks)v.decksLeft[t]=g.decks[t].length;delete v.decks}if(g.hands){v.bank={};for(const r of RES)v.bank[r]=bankLeft(g,r)}
   if(g.hands){v.counts={};v.tcount={};for(const p of g.order){v.counts[p]=handTotal(g.hands[p]);v.tcount[p]=g.totems[p].length}
