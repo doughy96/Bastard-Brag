@@ -1,6 +1,7 @@
 // Tidebreak combination + balance test.
-// Plays many all-bot games for every lobby combination (board x rules x player count),
-// checks rule invariants after every move, and prints balance stats.
+// Plays many all-bot games of the one game mode (sea map, Chieftains, every Trails & Raiders
+// module, 5 seats, fixed beginner setup), checks rule invariants after every move, and prints
+// balance stats. RULES / MODS env vars are kept for old reports but the game now ignores them.
 //
 //   node tests/combos.js [gamesPerCombo=20] [report.md]
 //
@@ -9,8 +10,8 @@
 const {chromium}=require('playwright');
 const path=require('path'),fs=require('fs');
 const N=+(process.argv[2]||20),OUT=process.argv[3]||null;
-const BOARDS=(process.env.BOARDS||"voyages").split(","),RULES=(process.env.RULES||"0,1").split(",").map(x=>x==="1"),PLAYERS=(process.env.PLAYERS||"5").split(",").map(Number);
-const MODSETS=(process.env.MODS||"none,pearls,gentle,harbour,rivers,trails,raids,convoys,all").split(",");
+const BOARDS=(process.env.BOARDS||"voyages").split(","),RULES=(process.env.RULES||"1").split(",").map(x=>x==="1"),PLAYERS=(process.env.PLAYERS||"5").split(",").map(Number);
+const MODSETS=(process.env.MODS||"all").split(",");
 
 (async()=>{
   const b=await chromium.launch();const p=await b.newPage();
