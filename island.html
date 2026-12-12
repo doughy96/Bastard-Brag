@@ -584,9 +584,9 @@ const MODN={
   harbour:{i:'⚓',n:'Harbour chief',d:'Huts on docks score 1 harbour point and lodges 2. Most, with at least 3, holds Harbour chief (+2).'},
   rivers:{i:'🏞️',n:'Rivers and coins',d:'A river crosses the home island. Building beside it pays coins. Richest +1, poorest −1.'},
   trails:{i:'🚶',n:'Pilgrim trails',d:'Every new hut or lodge starts a vote. The winner adds a pilgrim to a trail leading from the volcano. Adds 1 to the points to win.'},
-  raids:{i:'🔥',n:'Coastal raids',d:'Raiders land on the home island and spoil its tiles. Hire warriors to drive them off and take captives.'},
+  raids:{i:'🔥',n:'Coastal raids',d:'Raiders land on the home island and spoil its tiles. Drive them off for captives: with warriors in Classic, with awake guardians in Chieftains.'},
   convoys:{i:'🛒',n:'Trade convoys',d:'Haul cargo by handcart between the Shrine, Quarry and Market along any bridges. Adds 1 to the points to win.'}};
-const MOD_CLASSIC_ONLY=['raids'];
+const MOD_CLASSIC_ONLY=[];
 const mod=(g,k)=>!!(g&&g.mods&&g.mods[k]);
 const PEARL={calm:{c:2,i:'🌤️',n:'Calm the storm',d:'Send the storm back to the volcano'},steal:{c:3,i:'🫳',n:'Pinch',d:'Take 1 card from a player'},bank:{c:4,i:'🏦',n:'Bank',d:'Take 1 resource of your choice'},route:{c:5,i:'🌉',n:'Free route',d:'Build 1 free bridge or canoe'},card:{c:7,i:'🃏',n:'Card',d:'Take a free card'}};
 const WCOST={fruit:1,stone:1},CARTUP={fish:1,fruit:1},WARRIORS=5,PILGRIMS=18,SITE=[{i:'🛕',n:'Shrine'},{i:'⛏️',n:'Quarry'},{i:'🏺',n:'Market'}];
@@ -638,7 +638,7 @@ function pearlProduce(g,n){if(!g.beds)return;const got={};for(const b of g.beds)
   const ps=Object.entries(got);if(ps.length)say(g,`🦪 Pearls: `+ps.map(([p,x])=>nameOf(g,p)+' +'+x).join(', '))}
 function pearlPay(arr,cost){if(arr.reduce((a,b)=>a+b,0)<cost)return null;let best=null,bs=1e9;const dp=new Map([[0,[]]]);
   for(let i=0;i<arr.length;i++){for(const[s,l]of[...dp]){const t=s+arr[i];if(t>=cost){if(t<bs||(t===bs&&l.length+1<best.length)){bs=t;best=[...l,i]}}else if(!dp.has(t))dp.set(t,[...l,i])}}return best}
-function raidLand(g,d){if(!g.raid||!g.dice||g.dice[1]>2)return;const n=d;const hs=TW.coastH.filter(i=>g.hexes[i].num===n&&(g.raid[i]||0)<3);if(!hs.length)return;
+function raidLand(g,d){if(!g.raid||!g.dice||g.dice[1]>(g.chiefs?1:2))return;const n=d;const hs=TW.coastH.filter(i=>g.hexes[i].num===n&&(g.raid[i]||0)<3);if(!hs.length)return;
   hs.sort((a,b)=>(g.raid[a]||0)-(g.raid[b]||0));const i=hs[0];g.raid[i]=(g.raid[i]||0)+1;
   say(g,g.raid[i]>=3?`🔥 Raiders overrun the ${TILE[g.hexes[i].res].name.toLowerCase()} (${n}): it gives nothing until they are driven off`:`🔥 A raider lands on the ${TILE[g.hexes[i].res].name.toLowerCase()} (${n}), ${g.raid[i]}/3`)}
 const warriorsOf=(g,p)=>Object.keys(g.warriors||{}).filter(v=>g.warriors[v].p===p).map(Number);
@@ -646,6 +646,9 @@ const warriorOk=(g,v,pid)=>!g.huts[v]&&!(g.warriors||{})[v]&&landV(g,v)&&ownRout
 function warriorReach(g,from,pid){const seen=new Set([from]),out=[];let fr=[from];
   while(fr.length){const nx=[];for(const v of fr)for(const e of V[v].e){if(g.bridges[e]!==pid)continue;const u=other(e,v);if(seen.has(u))continue;seen.add(u);const h=g.huts[u];if(h&&h.p!==pid)continue;if(!h&&!g.warriors[u]&&!(g.sites||[]).includes(u))out.push(u);nx.push(u)}fr=nx}return out}
 const myWarriorsAt=(g,h,pid)=>HEX[h].v.filter(v=>g.warriors[v]&&g.warriors[v].p===pid);
+const raidGuards=(g,h,pid)=>HEX[h].v.filter(v=>g.guards&&g.guards[v]&&g.guards[v].p===pid&&canAct(g,v));
+const raidPower=(g,h,pid)=>g.chiefs?raidGuards(g,h,pid).reduce((a,v)=>a+g.guards[v].lv,0):myWarriorsAt(g,h,pid).length;
+const fightable=(g,h,pid)=>!!(g.raid&&g.raid[h]>0&&raidPower(g,h,pid)>=g.raid[h]);
 function cartPaths(g,from){const dist={[from]:0},prev={};let fr=[from];while(fr.length){const nx=[];for(const v of fr)for(const e of V[v].e){if(g.bridges[e]==null)continue;const u=other(e,v);if(dist[u]!=null)continue;dist[u]=dist[v]+1;prev[u]=v;nx.push(u)}fr=nx}return{dist,prev}}
 const cartLeft=g=>{const c=g.carts&&g.carts[curPid(g)];return c?c.spd-(g.cartMoved||0):0};
 function cartArrive(g,p){const c=g.carts[p];const si=g.sites.indexOf(c.v);if(si<0)return;
@@ -682,9 +685,11 @@ function twAct(g,a,pid,hand,s){
       g.pearls[pid]=g.pearls[pid].filter((_,i)=>!pay.includes(i));checkWin(g);return g}
     case'passblack':{if(!main||g.black!==pid||!g.order.includes(a.target)||a.target===pid||vp(g,a.target)<vp(g,pid))return null;g.black=a.target;say(g,`🖤 ${nameOf(g,pid)} passes the black pearl to ${nameOf(g,a.target)}`);checkWin(g);return g}
     case'coinbuy':{if(!main||!coinsOn(g)||g.coins[pid]<2||g.coinBuys>=2||!RES.includes(a.r)||bankLeft(g,a.r)<1)return null;g.coins[pid]-=2;g.coinBuys++;hand[a.r]++;say(g,`🪙 ${nameOf(g,pid)} buys ${RI[a.r]} for 2 coins`);checkWin(g);return g}
-    case'warrior':{if(!bsp||!g.warriors)return null;const v=+a.at;if(!(v>=0&&v<V.length)||!warriorOk(g,v,pid)||warriorsOf(g,pid).length>=WARRIORS||!afford(hand,WCOST))return null;pay(hand,WCOST);g.warriors[v]={p:pid,at:g.turnNo};g.fresh={v};say(g,`🗡️ ${nameOf(g,pid)} hires a warrior`);return g}
+    case'warrior':{if(!bsp||!g.warriors||g.chiefs)return null;const v=+a.at;if(!(v>=0&&v<V.length)||!warriorOk(g,v,pid)||warriorsOf(g,pid).length>=WARRIORS||!afford(hand,WCOST))return null;pay(hand,WCOST);g.warriors[v]={p:pid,at:g.turnNo};g.fresh={v};say(g,`🗡️ ${nameOf(g,pid)} hires a warrior`);return g}
     case'wmove':{if(!main||!g.warriors)return null;const f=+a.from,t=+a.to,w=g.warriors[f];if(!w||w.p!==pid||w.at>=g.turnNo||!warriorReach(g,f,pid).includes(t))return null;delete g.warriors[f];g.warriors[t]={p:pid,at:g.turnNo};g.fresh={v:t};return g}
-    case'fight':{if(!main||!g.raid||g.fought)return null;const h=+a.hex,n=g.raid[h]||0;if(!n)return null;const mine=myWarriorsAt(g,h,pid);if(mine.length<n)return null;
+    case'fight':{if(!main||!g.raid||g.fought)return null;const h=+a.hex,n=g.raid[h]||0;if(!n)return null;
+      if(g.chiefs){if(!fightable(g,h,pid))return null;const gs=raidGuards(g,h,pid);g.fought=true;g.raid[h]=0;g.captives[pid]+=n;for(const v of gs)g.guards[v].on=false;
+        say(g,`⚔️ ${nameOf(g,pid)}'s guardians drive off ${n} raider${n>1?'s':''} and take them captive, then rest (${g.captives[pid]} captives)`);checkWin(g);return g}const mine=myWarriorsAt(g,h,pid);if(mine.length<n)return null;
       g.fought=true;g.raid[h]=0;g.captives[pid]+=n;const d=1+rnd(6);let lost='';if(d<=2){delete g.warriors[mine[0]];lost=', but loses a warrior'}
       say(g,`⚔️ ${nameOf(g,pid)} drives off ${n} raider${n>1?'s':''} and takes them captive${lost} (${g.captives[pid]} captives)`);checkWin(g);return g}
     case'cart':{if(!main||!g.carts)return null;const c=g.carts[pid];if(!c)return null;const t=+a.to;const{dist}=cartPaths(g,c.v);if(dist[t]==null||t===c.v||dist[t]>c.spd-(g.cartMoved||0))return null;
@@ -832,7 +837,7 @@ function continueRoll(g){
       say(g,g.locked?'🎲 7! A storm brews, but it can\'t move until the kraken first attacks.':'🎲 7! A storm rolls in.');g.discard={};
       for(const p of g.order){const t=handTotal(g.hands[p]);if(t>handLimit(g,p))g.discard[p]=Math.floor(t/2)}
       g.back='main';g.step=Object.keys(g.discard).length?'discard':(g.locked?'main':'storm');
-    }else{produce(g,n);g.step=Object.keys(g.goldPick||{}).length?'gold':'main'}
+    }else{produce(g,n);raidLand(g,n);g.step=Object.keys(g.goldPick||{}).length?'gold':'main'}
   }
 }
 function chiefAny(g,a,pid,hand){
@@ -1086,10 +1091,16 @@ function twBot(g,pid,h,stormOnMe,spots){
     if(ps>=6){const t=g.order.filter(p=>p!==pid&&handTotal(g.hands[p])>=5).sort((a,b)=>vp(g,b)-vp(g,a))[0];if(t)return{type:'pearl',use:'steal',target:t}}}
   if(coinsOn(g)&&g.coins[pid]>=2&&g.coinBuys<2&&mk.length&&!(mod(g,'rivers')&&titles(g).rich===pid&&g.coins[pid]<4))return{type:'coinbuy',r:mk[0]};
   if(g.raid){
-    if(!g.fought)for(const k in g.raid){const n=g.raid[k];if(n&&myWarriorsAt(g,+k,pid).length>=n)return{type:'fight',hex:+k}}
+    if(!g.fought)for(const k in g.raid)if(fightable(g,+k,pid))return{type:'fight',hex:+k};
+    if(g.chiefs){const mine=guardsOf(g,pid),danger=g.kraken>=5&&defenseAll(g)<krakenStrength(g);
+      const raided=Object.keys(g.raid).map(Number).filter(k=>g.raid[k]>0&&HEX[k].v.some(v=>g.huts[v]&&g.huts[v].p===pid));
+      if(!danger)for(const k of raided){if(raidPower(g,k,pid)>=g.raid[k])continue;
+        const sl=mine.find(v=>HEX[k].v.includes(v)&&!g.guards[v].on);if(sl!=null&&afford(h,GCOST.wake))return{type:'wake',at:sl};
+        for(const v of mine){if(HEX[k].v.includes(v)||!canAct(g,v))continue;const to=guardReach(g,v,pid).find(u=>HEX[k].v.includes(u)&&!g.guards[u]);if(to!=null)return{type:'gmove',from:v,to}}
+        if(afford(h,GCOST.guard)&&guardAt(g,pid,1)<2&&handTotal(h)>=5){const sp=HEX[k].v.find(v=>guardOk(g,v,pid));if(sp!=null)return{type:'guard',at:sp}}}}
     const raided=Object.keys(g.raid).map(Number).filter(k=>g.raid[k]>0).sort((a,b)=>(HEX[b].v.some(v=>g.huts[v]&&g.huts[v].p===pid)?1:0)-(HEX[a].v.some(v=>g.huts[v]&&g.huts[v].p===pid)?1:0)||g.raid[b]-g.raid[a]);
     const mine=warriorsOf(g,pid);
-    for(const k of raided){const at=myWarriorsAt(g,k,pid);if(at.length>=g.raid[k])continue;
+    if(!g.chiefs)for(const k of raided){const at=myWarriorsAt(g,k,pid);if(at.length>=g.raid[k])continue;
       for(const w of mine){if(at.includes(w)||g.warriors[w].at>=g.turnNo)continue;const to=warriorReach(g,w,pid).find(v=>HEX[k].v.includes(v));if(to!=null)return{type:'wmove',from:w,to}}
       if(mine.length<WARRIORS&&afford(h,WCOST)&&(handTotal(h)>=5||HEX[k].v.some(v=>g.huts[v]&&g.huts[v].p===pid))){const sp=HEX[k].v.find(v=>warriorOk(g,v,pid));if(sp!=null)return{type:'warrior',at:sp}}}}
   if(g.carts&&g.carts[pid]){const ct=g.carts[pid],left=ct.spd-(g.cartMoved||0);
@@ -1202,7 +1213,7 @@ function scheduleBots(){
 const ui={seeAll:true,gold:{},moveFrom:null,routeKind:'bridge',mode:null,give:{},want:{},bankGive:null,dis:{},trade:false,pick:null,picks:[],lastRolls:-1,lastLog:'',showLog:false};
 const resChip=(r,n)=>`<span title="${RN[r]}">${RI[r]}${n>1?'<sub>×'+n+'</sub>':''}</span>`;
 const costHtml=c=>Object.entries(c).map(([r,n])=>RI[r].repeat(n)).join('');
-const twRules=`<li><b>Trails &amp; Raiders</b> (lobby options, mix any): ${MODS.map(k=>`${MODN[k].i} <b>${MODN[k].n}</b>: ${MODN[k].d}`).join(' ')} Pearls pay for: ${Object.values(PEARL).map(P=>`${P.n.toLowerCase()} ${P.c}`).join(', ')}. The black pearl means you need 1 more point to win; pass it to someone with at least your points. A bridge over the river costs an extra ${RI.stone} and pays 3 🪙, and a hut or lodge beside it pays 1 🪙. Spend 2 🪙 for any resource, twice a turn. Pilgrim bridges count double for the Longest causeway. Raiders land on a home coast tile showing the roll when the red die shows 1 or 2. Coastal raids need Classic rules.</li>`;
+const twRules=`<li><b>Trails &amp; Raiders</b> (lobby options, mix any): ${MODS.map(k=>`${MODN[k].i} <b>${MODN[k].n}</b>: ${MODN[k].d}`).join(' ')} Pearls pay for: ${Object.values(PEARL).map(P=>`${P.n.toLowerCase()} ${P.c}`).join(', ')}. The black pearl means you need 1 more point to win; pass it to someone with at least your points. A bridge over the river costs an extra ${RI.stone} and pays 3 🪙, and a hut or lodge beside it pays 1 🪙. Spend 2 🪙 for any resource, twice a turn. Pilgrim bridges count double for the Longest causeway. Raiders land on a home coast tile showing the roll when the red die shows 1 or 2 (only 1 in Chieftains, where the kraken is also coming). In Chieftains there are no warriors: your awake guardians around a raided tile drive the raiders off when their levels add up to at least the number of raiders (once a turn), then they fall asleep. Captives score as well as the Reef hero.</li>`;
 const rules=`<details><summary>How to play</summary><ul>
 <li>Every game starts on a home island, with more islands out across the sea. Each land tile makes a resource: Jungle 🪵 timber, Cliffs 🪨 stone, Lagoon 🐟 fish, Orchard 🥭 fruit, Beach 🐚 shells. The Volcano makes nothing.</li>
 
@@ -1338,7 +1349,7 @@ function targets(s){
   if(m==='bridge')o.te=E.map((_,e)=>e).filter(e=>bridgeOk(s,e,pid)&&!riverBlock(s,e,pid));
   if(m==='warrior')o.tv=V.map((_,v)=>v).filter(v=>warriorOk(s,v,pid));
   if(m==='wmove'){if(ui.wsel==null)o.tw=warriorsOf(s,pid).filter(v=>s.warriors[v].at<s.turnNo);else o.tv=warriorReach(s,ui.wsel,pid)}
-  if(m==='fight')o.th=Object.keys(s.raid||{}).map(Number).filter(k=>s.raid[k]>0&&myWarriorsAt(s,k,pid).length>=s.raid[k]);
+  if(m==='fight')o.th=Object.keys(s.raid||{}).map(Number).filter(k=>fightable(s,k,pid));
   if(m==='cart'&&s.carts&&s.carts[pid]){const c=s.carts[pid];const{dist}=cartPaths(s,c.v);const left=c.spd-(s.cartMoved||0);o.tv=Object.keys(dist).map(Number).filter(v=>v!==c.v&&dist[v]<=left)}
   if(m==='ship')o.te=E.map((_,e)=>e).filter(e=>shipOk(s,e,pid));
   if(m==='move'){if(ui.moveFrom==null)o.ts=Object.keys(s.ships||{}).map(Number).filter(e=>openShip(s,e,pid));else o.te=E.map((_,e)=>e).filter(e=>e!==ui.moveFrom&&shipOk(s,e,pid,null,ui.moveFrom))}
@@ -1438,7 +1449,7 @@ ui.vote={};
 function twBar(s){if(!s.mods)return'';const m=s.mods,parts=[],me_in=(s.order||[]).includes(me.pid);
   if(m.harbour){const hp=s.hpts||{};parts.push(`<div class="aw ${s.harbour?'held':''}"><span class="ai">⚓</span><span><b>Harbour chief</b> +2<br>${s.harbour?`<span style="color:${colorOf(s,s.harbour)}">●</span> ${esc(nameOf(s,s.harbour))} · ${hp[s.harbour]} pts`:'Nobody yet (needs 3)'}${me_in?`<br><span class="dim">Yours: ${hp[me.pid]||0}</span>`:''}</span></div>`)}
   if(m.rivers){const t=titles(s);parts.push(`<div class="aw ${t.rich?'held':''}"><span class="ai">🪙</span><span><b>Richest</b> +1 · <b>Poorest</b> −1<br>${t.rich?`<span style="color:${colorOf(s,t.rich)}">●</span> ${esc(nameOf(s,t.rich))}`:'Nobody richest'}${t.poor.length?'<br><span class="dim">Poorest: '+t.poor.map(p=>esc(nameOf(s,p))).join(', ')+'</span>':''}</span></div>`)}
-  if(m.raids){const n=Object.values(s.raid||{}).reduce((a,b)=>a+b,0);parts.push(`<div class="aw"><span class="ai">🔥</span><span><b>Raiders ashore: ${n}</b><br><span class="dim">3 on a tile spoil it. 2 captives = 1 point</span></span></div>`)}
+  if(m.raids){const n=Object.values(s.raid||{}).reduce((a,b)=>a+b,0);parts.push(`<div class="aw"><span class="ai">🔥</span><span><b>Raiders ashore: ${n}</b><br><span class="dim">3 on a tile spoil it. 2 captives = 1 point${s.chiefs?'. Awake guardians fight them':''}</span></span></div>`)}
   if(m.trails)parts.push(`<div class="aw"><span class="ai">🚶</span><span><b>Pilgrims ${(s.pil||[]).length}/${PILGRIMS}</b><br><span class="dim">+1 for each hut or lodge beside a trail</span></span></div>`);
   if(m.convoys)parts.push(`<div class="aw"><span class="ai">🛒</span><span><b>Convoys</b><br><span class="dim">Each delivery +1 🪙. 2 deliveries = 1 point (up to 3)</span></span></div>`);
   if(m.pearls)parts.push(`<div class="aw ${s.black?'held':''}"><span class="ai">🦪</span><span><b>Pearl bag: ${s.bagLeft??''}</b><br>${s.black?`🖤 ${esc(nameOf(s,s.black))} needs +1 to win`:'<span class="dim">The black pearl is still in the bag</span>'}</span></div>`);
@@ -1457,8 +1468,9 @@ function twPanel(s,h,sbp){if(!s.mods)return'';const pid=me.pid;let out='';
     if(s.black===pid){const ok=s.order.filter(p=>p!==pid&&vp(s,p)>=vp(s,pid));out+=ok.length?`<p class="small dim">Pass the black pearl to someone with at least your points:</p><div class="row" style="flex-wrap:wrap">${ok.map(p=>`<button class="sm ghost" data-black="${esc(p)}">🖤 ${esc(nameOf(s,p))}</button>`).join('')}</div>`:'<p class="small dim">Nobody has as many points as you, so you keep the black pearl for now.</p>'}
     out+='</div>'}}
   if(coinsOn(s)&&!sbp){const n=s.coins[pid]||0,left=2-(s.coinBuys||0);out+=`<div class="panel"><b>🪙 Coins: ${n}</b> <span class="small dim">Buy a resource for 2 coins (${left} left this turn)</span><div class="pick">${RES.map(r=>`<button data-coin="${r}" ${n>=2&&left>0&&(s.bank||{})[r]>0?'':'disabled'}><span class="e">${RI[r]}</span></button>`).join('')}</div></div>`}
-  if(s.warriors){const ws=warriorsOf(s,pid),fightable=Object.keys(s.raid||{}).some(k=>s.raid[k]>0&&myWarriorsAt(s,+k,pid).length>=s.raid[k]);
-    out+=`<div class="panel"><b>🗡️ Warriors ${ws.length}/${WARRIORS}</b><p class="small dim">Hire on a free corner of your route. Drive off raiders when you have at least as many warriors around a tile as raiders on it (once a turn; a warrior may fall).</p><div class="row" style="flex-wrap:wrap"><button class="sm ${ui.mode==='warrior'?'':'ghost'}" data-mode="warrior" ${afford(h,WCOST)&&ws.length<WARRIORS&&V.some((_,v)=>warriorOk(s,v,pid))?'':'disabled'}>Hire ${costHtml(WCOST)}</button>${sbp?'':`<button class="sm ${ui.mode==='wmove'?'':'ghost'}" data-mode="wmove" ${ws.some(v=>s.warriors[v].at<s.turnNo)?'':'disabled'}>Move a warrior</button><button class="sm ${ui.mode==='fight'?'':'ghost'}" data-mode="fight" ${fightable&&!s.fought?'':'disabled'}>⚔️ Fight raiders</button>`}</div></div>`}
+  if(s.warriors&&s.chiefs&&!sbp){const ok=Object.keys(s.raid||{}).some(k=>fightable(s,+k,pid));out+=`<div class="panel"><b>🔥 Coastal raids</b><p class="small dim">Your awake guardians around a raided tile drive the raiders off when their levels add up to at least the raiders there (once a turn). Then they fall asleep.</p><div class="row"><button class="sm ${ui.mode==='fight'?'':'ghost'}" data-mode="fight" ${ok&&!s.fought?'':'disabled'}>⚔️ Fight raiders</button></div></div>`}
+  if(s.warriors&&!s.chiefs){const ws=warriorsOf(s,pid),fightable_=Object.keys(s.raid||{}).some(k=>fightable(s,+k,pid));
+    out+=`<div class="panel"><b>🗡️ Warriors ${ws.length}/${WARRIORS}</b><p class="small dim">Hire on a free corner of your route. Drive off raiders when you have at least as many warriors around a tile as raiders on it (once a turn; a warrior may fall).</p><div class="row" style="flex-wrap:wrap"><button class="sm ${ui.mode==='warrior'?'':'ghost'}" data-mode="warrior" ${afford(h,WCOST)&&ws.length<WARRIORS&&V.some((_,v)=>warriorOk(s,v,pid))?'':'disabled'}>Hire ${costHtml(WCOST)}</button>${sbp?'':`<button class="sm ${ui.mode==='wmove'?'':'ghost'}" data-mode="wmove" ${ws.some(v=>s.warriors[v].at<s.turnNo)?'':'disabled'}>Move a warrior</button><button class="sm ${ui.mode==='fight'?'':'ghost'}" data-mode="fight" ${fightable_&&!s.fought?'':'disabled'}>⚔️ Fight raiders</button>`}</div></div>`}
   if(s.carts&&s.carts[pid]){const c=s.carts[pid],left=c.spd-(s.cartMoved||0),si=(s.sites||[]).indexOf(c.v);
     out+=`<div class="panel"><b>🛒 Handcart</b> <span class="small dim">${si>=0?'at the '+SITE[si].i+' '+SITE[si].n:'on the road'} · carrying ${c.load!=null?SITE[c.load].i+' '+SITE[c.load].n+' cargo':'nothing'} · ${sbp?c.spd:left}/${c.spd} steps</span><p class="small dim">Roll along any bridges. Cargo from one site delivered to another earns 1 🪙 and counts toward points.</p><div class="row">${sbp?'':`<button class="sm ${ui.mode==='cart'?'':'ghost'}" data-mode="cart" ${left>0?'':'disabled'}>Move cart</button>`}<button class="sm ghost" id="cartUp" ${c.spd<6&&afford(h,CARTUP)?'':'disabled'}>Faster cart ${costHtml(CARTUP)}</button></div></div>`}
   return out}
@@ -1497,13 +1509,13 @@ function turnGuide(s,h){
     if(s.chiefs){if(lodgesOf(s,pid).length&&TRACKS.some(t=>(s.lv[pid][t]||0)<5&&(h[TRACK[t].c]||0)>=(s.lv[pid][t]||0)+1))can.push('🏯 lodge upgrade');
       if(afford_(h,GCOST.guard)&&guardAt(s,pid,1)<2&&V.some((_,v)=>guardOk(s,v,pid)))can.push('🛡️ guardian');
       if(afford_(h,GCOST.wall)&&wallsOf(s,pid)<3&&lodgesOf(s,pid).some(v=>!s.huts[v].w))can.push('🪵 palisade')}
-    if(s.warriors&&afford_(h,WCOST)&&warriorsOf(s,pid).length<WARRIORS&&V.some((_,v)=>warriorOk(s,v,pid)))can.push('🗡️ warrior');
+    if(s.warriors&&!s.chiefs&&afford_(h,WCOST)&&warriorsOf(s,pid).length<WARRIORS&&V.some((_,v)=>warriorOk(s,v,pid)))can.push('🗡️ warrior');
     const extra=[];
     if(st==='main'){const tt=((s.totems||{})[pid]||[]).filter(t=>t.k!=='idol'&&t.t<s.turnNo);if(tt.length&&!s.usedTotem)extra.push(`play a card (${tt.length})`);
       if(s.pearls&&pearlSum(s,pid)>=2)extra.push(`spend pearls (${pearlSum(s,pid)})`);
       if(coinsOn(s)&&(s.coins[pid]||0)>=2&&(s.coinBuys||0)<2)extra.push(`buy with coins (${s.coins[pid]})`);
       if(s.carts&&s.carts[pid]&&s.carts[pid].spd-(s.cartMoved||0)>0)extra.push('move your cart');
-      if(s.raid&&!s.fought&&Object.keys(s.raid).some(k=>s.raid[k]>0&&myWarriorsAt(s,+k,pid).length>=s.raid[k]))extra.push('fight raiders');
+      if(s.raid&&!s.fought&&Object.keys(s.raid).some(k=>fightable(s,+k,pid)))extra.push('fight raiders');
       if(voy&&!s.movedShip&&Object.keys(s.ships||{}).some(e=>openShip(s,+e,pid)))extra.push('move a canoe');
       if(s.black===pid)extra.push('pass the black pearl')}
     if(s.free>0)afford=`<b>Free route:</b> place ${s.free} free bridge${s.free>1?'s':''} or canoe${s.free>1?'s':''} first.`;
