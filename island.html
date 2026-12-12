@@ -1297,7 +1297,7 @@ function game(s){
       }
     }
     if(!watcher)html+=s.chiefs?cardPanel(s):totemPanel(s);
-    if(s.chiefs&&!(mine&&s.step==='main')&&!watcher)html+=chiefPanels(s,h,true);
+    if(s.chiefs&&!(mine&&(s.step==='main'||s.step==='sbp'))&&!watcher)html+=chiefPanels(s,h,true);
   }
   if(s.phase==='over')html=`<div class="top"><h2>Tide<span style="color:var(--gold)">break</span></h2><span class="code">${esc(code)}</span></div>`+resultsView(s);
   const logs=(s.log||[]).slice(0,ui.showLog?40:4);
