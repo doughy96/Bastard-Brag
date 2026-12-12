@@ -265,6 +265,14 @@ const VOY=(()=>{useMap('voyages');
   const gap=new Set();for(const h of home)for(const n of HEX[h].n)gap.add(n);
   const fogc=HEX.map((_,i)=>i).filter(i=>isle[i]==null&&!gap.has(i));
   useMap('classic');return{home,islets,isle,raider,docks,fogc};})();
+const BEGIN=(()=>{useMap('voyages');
+  // Fixed home island and beginner starting spots (tuned with tests/combos.js). Seat 1 moves first.
+  const T={30:['shell',10],31:['stone',9],29:['volcano',0],39:['fish',5],21:['fish',8],22:['fruit',3],38:['fruit',11],23:['wood',4],37:['stone',5],14:['shell',9],46:['wood',6]};
+  const pairs=[[119,100],[31,65],[80,104],[102,43],[47,86]];
+  const pips=v=>V[v].h.reduce((a,h)=>a+(T[h]&&T[h][1]?PIP[T[h][1]]:0),0);const huts=new Set(pairs.flat()),used=new Set();
+  const pick=v=>{let be=null,bs=-1;for(const e of V[v].e){if(used.has(e)||!E[e].h.some(h=>T[h]))continue;const u=E[e].a===v?E[e].b:E[e].a;if(huts.has(u))continue;let s=0;for(const w of V[u].adj)if(w!==v&&!huts.has(w)&&!V[w].adj.some(x=>huts.has(x)))s+=2;if(V[u].h.some(h=>!T[h]))s+=1;if(s>bs){bs=s;be=e}}used.add(be);return be};
+  const seats=pairs.map(([a,c])=>{const[v1,v2]=pips(a)>=pips(c)?[c,a]:[a,c];return[v1,v2,pick(v1),pick(v2)]});
+  useMap('classic');return{T,seats,docks:['any','any','any','wood','fruit']}})();
 const VMAPS=['voyages'];
 const isVoy=b=>VMAPS.includes(b);
 const VNAME={voyages:'Archipelago',fog:'Fog isles',shores:'Far shore'};
@@ -272,18 +280,17 @@ function makeVoyages(){
   useMap('voyages');
   for(let t=0;t<6000;t++){
     const hexes=HEX.map(()=>({res:'sea',num:0}));
-    const ht=shuf(['wood','wood','shell','shell','fruit','fruit','fish','fish','stone','stone']);
-    const hi=shuf(VOY.home.slice());hexes[hi[0]].res='volcano';hi.slice(1).forEach((i,k)=>hexes[i].res=ht[k]);
+    for(const h of VOY.home){hexes[h].res=BEGIN.T[h][0];hexes[h].num=BEGIN.T[h][1]}
     const seen=VOY.islets.flat();shuf(['gold','gold','stone','stone','wood','fruit','fruit','fish','shell']).forEach((r,k)=>hexes[seen[k]].res=r);
     const fogLand=shuf(VOY.fogc.slice()).slice(0,11);shuf(['gold','wood','wood','stone','stone','fruit','fruit','fish','fish','shell','shell']).forEach((r,k)=>hexes[fogLand[k]].res=r);
     const land=[...seen,...fogLand];
-    const ns=shuf([2,3,3,4,4,5,5,6,6,8,8,9,9,10,10,11,11,12,3,4,5,6,8,9,10,11,4,5,9,10]);hexes.forEach(h=>{if(h.res!=='sea'&&h.res!=='volcano')h.num=ns.pop()});
+    const ns=shuf([2,3,3,4,4,4,5,5,6,6,8,8,9,9,10,10,10,11,11,12]);hexes.forEach((h,i)=>{if(h.res!=='sea'&&h.res!=='volcano'&&!BEGIN.T[i])h.num=ns.pop()});
     const hot=i=>hexes[i].num===6||hexes[i].num===8;
     if(HEX.some((h,i)=>hot(i)&&h.n.some(hot)))continue;
     if(land.some(i=>hexes[i].res==='gold'&&hot(i)))continue;
     const isle={};VOY.home.forEach(i=>isle[i]=0);let id=1;
     for(const i of land){if(isle[i]!=null)continue;const st=[i];isle[i]=id;while(st.length){const x=st.pop();for(const n of HEX[x].n)if(land.includes(n)&&isle[n]==null){isle[n]=id;st.push(n)}}id++}
-    const dt=shuf(['wood','stone','fish','fruit','shell']);const docks=VOY.docks.map((e,i)=>({e,t:i<3?'any':dt[i]}));
+    const docks=VOY.docks.map((e,i)=>({e,t:BEGIN.docks[i]}));
     const used=new Set();for(const d of docks){used.add(E[d.e].a);used.add(E[d.e].b)}
     for(let k=1;k<id;k++){const hs=land.filter(i=>isle[i]===k);const want=hs.length>=4?2:1;let got=0;
       for(const e of shuf(E.map((_,e)=>e).filter(e=>E[e].h.length===2&&E[e].h.some(h=>hs.includes(h))&&E[e].h.some(h=>hexes[h].res==='sea')))){
@@ -394,12 +401,14 @@ function steal(g,from){const h=g.hands[from],pool=[];for(const r of kinds(g))for
 function afterStorm(g){const vs=stormVictims(g);if(g.shaman){g.shaman=false;for(const v of vs)steal(g,v);g.step=g.back;return}g.stealKind=g.moved;if(vs.length===1){steal(g,vs[0]);g.step=g.back}else if(vs.length>1)g.step='steal';else g.step=g.back}
 
 const SEATS=5;
-const SEAT_BONUS=[0,0,1,2,4]; // catch-up resources for later seats, tuned by tests/combos.js
-const TARGETS=[6,8,10,12,13,14,15,16];
+const SEAT_BONUS=[0,0,1,2,3]; // catch-up resources for later seats, tuned by tests/combos.js
+const TARGETS=[10,12,13,14,15,16,17,18,20];
+// One game mode: the sea map, Chieftains rules and every Trails & Raiders module.
+const FIXED=()=>({board:'voyages',chiefs:true,mods:Object.fromEntries(MODS.map(k=>[k,true]))});
 const baseTarget=st=>(isVoy(st.board)?13:10)+(st.chiefs?(isVoy(st.board)?2:3):0)+((st.mods||{}).trails?1:0)+((st.mods||{}).convoys?1:0);
 function reduce(g,a){
   const pid=a.pid;
-  if(a.type==='create')return{v:1,code:a.code,host:pid,phase:'lobby',players:[],settings:{target:13,board:'voyages'},log:[],seq:0,games:0};
+  if(a.type==='create')return{v:1,code:a.code,host:pid,phase:'lobby',players:[],settings:{...FIXED(),target:baseTarget(FIXED())},log:[],seq:0,games:0};
   if(!g)return null;
   useMap(g.map);
   g=clone(g);g.gain=null;g.stole=null;g.fresh=null;g.traded=null;
@@ -408,14 +417,13 @@ function reduce(g,a){
     case'join':{if(g.phase!=='lobby'||g.players.some(p=>p.pid===pid)||g.players.length>=SEATS)return null;const used=g.players.map(p=>p.color);g.players.push({pid,name:a.name||pid,color:COLORS.find(c=>!used.includes(c))});return g}
     case'remove':{if(g.phase!=='lobby')return null;if(pid!==g.host&&a.target!==pid)return null;g.players=g.players.filter(p=>p.pid!==a.target);return g}
     case'settings':{if(pid!==g.host||g.phase!=='lobby')return null;const t=+a.target;if(TARGETS.includes(t))g.settings.target=t;
-      let re=false;if(VMAPS.includes(a.board)){g.settings.board=a.board;re=true}if(a.chiefs!=null){g.settings.chiefs=!!a.chiefs;re=true}if(a.mod&&MODS.includes(a.mod)){g.settings.mods={...(g.settings.mods||{}),[a.mod]:!!a.on};re=true}
-      if(re)g.settings.target=baseTarget(g.settings);return g}
+      return g}
     case'color':{if(g.phase!=='lobby')return null;const p=g.players.find(p=>p.pid===pid);if(!p||!COLORS.includes(a.color)||g.players.some(q=>q.color===a.color))return null;p.color=a.color;return g}
     case'start':{
       if(pid!==g.host||g.phase!=='lobby')return null;
       g.players=g.players.slice(0,SEATS);for(let i=1;g.players.length<SEATS;i++){const id='bot-'+i;if(g.players.some(p=>p.pid===id))continue;const used=g.players.map(p=>p.color);g.players.push({pid:id,name:BOT_NAMES[(i-1)%BOT_NAMES.length],color:COLORS.find(c=>!used.includes(c))})}
       useMap('classic');
-      if(!isVoy(g.settings.board)){g.settings.board='voyages';g.settings.target=baseTarget(g.settings)}
+      Object.assign(g.settings,FIXED());if(!TARGETS.includes(g.settings.target))g.settings.target=baseTarget(g.settings);
       Object.assign(g,{phase:'setup',order:shuf(g.players.map(p=>p.pid)),hexes:makeBoard(),huts:{},bridges:{},hands:{},totems:{},played:{},deck:DECK(),longest:null,lord:null,lens:{},offer:null,dice:null,rolls:0,free:0,turn:0,turnNo:0,step:null,winner:null,log:[],usedTotem:false,bids:[]});
       g.storm=g.hexes.findIndex(h=>h.res==='volcano');
       const dt=shuf(DOCK_TYPES.slice());g.docks=DOCK_EDGES.map((e,i)=>({e,t:dt[i]}));
@@ -428,8 +436,12 @@ function reduce(g,a){
         g.map='voyages';g.vmap=g.settings.board;useMap('voyages');const M=makeVoyages();g.hexes=M.hexes;g.isle=M.isle;g.docks=M.docks;g.fog=M.fog;g.storm=g.hexes.findIndex(h=>h.res==='volcano');g.raider=VOY.raider;
         for(const p of g.order)g.isles[p]=[];
         twInit(g);
-        g.setupSeq=[...g.order,...g.order.slice().reverse()];g.setup={i:0,need:'hut',last:null};
-        say(g,'Settle the home island first: everyone places a hut and a bridge or canoe, then again in reverse order. Three islands are in sight; the rest of the sea is hidden in fog until a canoe reaches it.');
+        g.order.forEach((p,i)=>{const[v1,v2,e1,e2]=BEGIN.seats[i];g.huts[v1]={p};g.huts[v2]=g.chiefs?{p,l:1}:{p};g.bridges[e1]=p;g.bridges[e2]=p;
+          for(const hi of V[v2].h){const r=g.hexes[hi].res;if(RES.includes(r))g.hands[p][r]++}
+          for(let k=0;k<(SEAT_BONUS[i]||0);k++)g.hands[p][RES[rnd(RES.length)]]++;
+          if(g.carts)g.carts[p]={v:v1,load:null,spd:3}});
+        g.setupSeq=[];g.setup={i:0,need:null,last:null};awards(g);g.phase='play';g.turn=0;g.turnNo=1;g.step='roll';
+        say(g,`Everyone starts with 2 ${g.chiefs?'settlements (a hut and a lodge)':'huts'} and 2 bridges on the home island. Three islands are in sight; the rest of the sea is hidden in fog until a canoe reaches it. ${nameOf(g,g.order[0])} rolls first.`);
         return g;
       }
       if((g.settings.board||'starter')==='starter'){
@@ -584,7 +596,7 @@ const MODN={
   harbour:{i:'⚓',n:'Harbour chief',d:'Huts on docks score 1 harbour point and lodges 2. Most, with at least 3, holds Harbour chief (+2).'},
   rivers:{i:'🏞️',n:'Rivers and coins',d:'A river crosses the home island. Building beside it pays coins. Richest +1, poorest −1.'},
   trails:{i:'🚶',n:'Pilgrim trails',d:'Every new hut or lodge starts a vote. The winner adds a pilgrim to a trail leading from the volcano. Adds 1 to the points to win.'},
-  raids:{i:'🔥',n:'Coastal raids',d:'Raiders land on the home island and spoil its tiles. Drive them off for captives: with warriors in Classic, with awake guardians in Chieftains.'},
+  raids:{i:'🔥',n:'Coastal raids',d:'Raiders land on the home island and spoil its tiles. Drive them off with awake guardians for captives.'},
   convoys:{i:'🛒',n:'Trade convoys',d:'Haul cargo by handcart between the Shrine, Quarry and Market along any bridges. Adds 1 to the points to win.'}};
 const MOD_CLASSIC_ONLY=[];
 const mod=(g,k)=>!!(g&&g.mods&&g.mods[k]);
@@ -1213,20 +1225,19 @@ function scheduleBots(){
 const ui={seeAll:true,gold:{},moveFrom:null,routeKind:'bridge',mode:null,give:{},want:{},bankGive:null,dis:{},trade:false,pick:null,picks:[],lastRolls:-1,lastLog:'',showLog:false};
 const resChip=(r,n)=>`<span title="${RN[r]}">${RI[r]}${n>1?'<sub>×'+n+'</sub>':''}</span>`;
 const costHtml=c=>Object.entries(c).map(([r,n])=>RI[r].repeat(n)).join('');
-const twRules=`<li><b>Trails &amp; Raiders</b> (lobby options, mix any): ${MODS.map(k=>`${MODN[k].i} <b>${MODN[k].n}</b>: ${MODN[k].d}`).join(' ')} Pearls pay for: ${Object.values(PEARL).map(P=>`${P.n.toLowerCase()} ${P.c}`).join(', ')}. The black pearl means you need 1 more point to win; pass it to someone with at least your points. A bridge over the river costs an extra ${RI.stone} and pays 3 🪙, and a hut or lodge beside it pays 1 🪙. Spend 2 🪙 for any resource, twice a turn. Pilgrim bridges count double for the Longest causeway. Raiders land on a home coast tile showing the roll when the red die shows 1 or 2 (only 1 in Chieftains, where the kraken is also coming). In Chieftains there are no warriors: your awake guardians around a raided tile drive the raiders off when their levels add up to at least the number of raiders (once a turn), then they fall asleep. Captives score as well as the Reef hero.</li>`;
+const twRules=`<li><b>Trails &amp; Raiders</b> (every module is always on): ${MODS.map(k=>`${MODN[k].i} <b>${MODN[k].n}</b>: ${MODN[k].d}`).join(' ')} Pearls pay for: ${Object.values(PEARL).map(P=>`${P.n.toLowerCase()} ${P.c}`).join(', ')}. The black pearl means you need 1 more point to win; pass it to someone with at least your points. A bridge over the river costs an extra ${RI.stone} and pays 3 🪙, and a hut or lodge beside it pays 1 🪙. Spend 2 🪙 for any resource, twice a turn. Pilgrim bridges count double for the Longest causeway. Raiders land on a home coast tile showing the roll when the red die shows 1. There are no warriors: your awake guardians around a raided tile drive the raiders off when their levels add up to at least the number of raiders (once a turn), then they fall asleep. Captives score as well as the Reef hero.</li>`;
 const rules=`<details><summary>How to play</summary><ul>
-<li>Every game starts on a home island, with more islands out across the sea. Each land tile makes a resource: Jungle 🪵 timber, Cliffs 🪨 stone, Lagoon 🐟 fish, Orchard 🥭 fruit, Beach 🐚 shells. The Volcano makes nothing.</li>
+<li>Every game starts on a home island, with more islands out across the sea. Each land tile makes a resource: Jungle 🪵 timber, Cliffs 🪨 stone, Lagoon 🐟 fish, Orchard 🥭 fruit, Beach 🐚 shells. The Volcano makes nothing. The home island is the same every game, and everyone starts from the same beginner spots: a hut, a lodge and 2 bridges each, plus the resources next to your lodge. The islands out at sea change every game.</li>
 
-<li>The map (play to 13): a home island, three islands in sight across open sea, and fog over the rest. Reach a fogged tile with a bridge or canoe to reveal it: land pays you 1 of its resource on the spot, and every island has its own harbours. Canoes 🛶 (${costHtml(COST.ship)}) are sea routes: they must join your hut or another canoe, and they count toward the Longest causeway (a run can switch between bridges and canoes only at your own hut). Once per turn you can move a canoe at the open end of your sea route. Your first hut on each new islet is worth +2. Treasure coves 💰 pay any resource you pick. On a 7 you can send the storm to land or the raider 🏴‍☠️ to sea: canoes can't be built or moved next to the raider, and it pinches from a canoe owner beside it.</li>
+<li>The map: a home island, three islands in sight across open sea, and fog over the rest. Reach a fogged tile with a bridge or canoe to reveal it: land pays you 1 of its resource on the spot, and every island has its own harbours. Canoes 🛶 (${costHtml(COST.ship)}) are sea routes: they must join your hut or another canoe, and they count toward the Longest causeway (a run can switch between bridges and canoes only at your own hut). Once per turn you can move a canoe at the open end of your sea route. Your first hut on each new islet is worth +2. Treasure coves 💰 pay any resource you pick. On a 7 you can send the storm to land or the raider 🏴‍☠️ to sea: canoes can't be built or moved next to the raider, and it pinches from a canoe owner beside it.</li>
 
 <li>Every game has 5 seats; computer players fill any empty ones. After each turn comes a <b>special build</b>: each other player in turn may build (no trading, cards or moving), then taps Done. You can only win on your own turn.</li>
 <li>On your go, roll two dice. Every tile with that number pays out to the huts on its corners (1 card) and lodges (2 cards).</li>
-<li>Build: bridge ${costHtml(COST.bridge)}, hut ${costHtml(COST.hut)} (1 point, two corners away from any other hut, on your bridge), lodge ${costHtml(COST.lodge)} (upgrade a hut, 2 points), totem ${costHtml(COST.totem)}.</li>
+<li>Build: bridge ${costHtml(COST.bridge)}, hut ${costHtml(COST.hut)} (1 point, two corners away from any other hut, on your bridge), lodge ${costHtml(COST.lodge)} (upgrade a hut, 2 points), guardian and palisade (see Chieftains below).</li>
 <li>Roll a 7 and a storm hits: anyone holding more than 7 cards loses half, then the roller moves the storm ⛈️ onto a tile (it stops producing) and pinches a card from someone living there.</li>
 <li>Trade: on your turn, offer the table a deal or trade with the bank at 4 for 1. On someone else's turn you can send them an offer, and they choose whether to take it. The bank only holds 19 of each resource: if it can't pay everyone on a roll, nobody gets that resource (unless only one player is owed it, who then gets what's left). Build a hut or lodge on a dock (the little piers round the coast) and you trade at that dock's rate: 3 for 1 of anything, or 2 for 1 of the resource shown.</li>
-<li>Totems (25 in the deck): 14 storm callers, 5 golden idols (secret point each), 2 bumper harvests, 2 rope gangs, 2 tributes. Play one per turn, not the turn you buy it.</li>
-<li><b>Chieftains</b> (lobby option, play to 13, or 14 with Voyages): you start with a hut and a lodge. Lodges on Jungle, Beach and Cliffs give 1 resource plus 1 good (🎭 masks, 📿 beads, 🔨 tools); Treasure coves never give goods. Spend goods on three lodge upgrade tracks (📜 Lore, ⚖️ Trade, ⚔️ Might, level n costs n goods). Level 3 unlocks a power, and the first to level 4 raises a Great hall (+2, safe from the kraken). The 54 chief's cards include a Trader (put it next to your hut or lodge for 2:1 trades on that tile and +1 point), a Fortune teller (choose the dice), Snoop, Wrecker, Envoy, Ambush, Turncoat, Shaman and more. A third omen die either moves the kraken 🦑 closer (3 faces) or shows a track: if the red die is no higher than your level there plus 1, you draw that track's card. No totems and no Storm lord. When the kraken arrives, its strength is the number of lodges in play. If awake guardians (level 1-3, ${costHtml(GCOST.guard)} to post next to your route, ${costHtml(GCOST.train)} to train, ${costHtml(GCOST.wake)} to wake) match it, the strongest defender becomes Reef hero (+1). Otherwise the players who defended least each choose a lodge to lose. Palisades ${costHtml(GCOST.wall)} raise your 7-card limit by 2 each but fall with their lodge. If you draw a fifth card, you choose one to put back, and a guardian that gets pushed away is moved by its owner. The storm${''} and raider can't move until the kraken's first attack. Guardians block other players' routes.</li>
-${twRules}<li>Longest causeway (5+ bridges in a row) is worth 2 points, and so is Storm lord (3+ storm callers played, the most at the table). First to the target on their own turn wins.</li></ul></details>`;
+<li><b>Chieftains</b> (always on): you start with a hut and a lodge. Lodges on Jungle, Beach and Cliffs give 1 resource plus 1 good (🎭 masks, 📿 beads, 🔨 tools); Treasure coves never give goods. Spend goods on three lodge upgrade tracks (📜 Lore, ⚖️ Trade, ⚔️ Might, level n costs n goods). Level 3 unlocks a power, and the first to level 4 raises a Great hall (+2, safe from the kraken). The 54 chief's cards include a Trader (put it next to your hut or lodge for 2:1 trades on that tile and +1 point), a Fortune teller (choose the dice), Snoop, Wrecker, Envoy, Ambush, Turncoat, Shaman and more. A third omen die either moves the kraken 🦑 closer (3 faces) or shows a track: if the red die is no higher than your level there plus 1, you draw that track's card. When the kraken arrives, its strength is the number of lodges in play. If awake guardians (level 1-3, ${costHtml(GCOST.guard)} to post next to your route, ${costHtml(GCOST.train)} to train, ${costHtml(GCOST.wake)} to wake) match it, the strongest defender becomes Reef hero (+1). Otherwise the players who defended least each choose a lodge to lose. Palisades ${costHtml(GCOST.wall)} raise your 7-card limit by 2 each but fall with their lodge. If you draw a fifth card, you choose one to put back, and a guardian that gets pushed away is moved by its owner. The storm${''} and raider can't move until the kraken's first attack. Guardians block other players' routes.</li>
+${twRules}<li>Longest causeway (5+ bridges in a row) is worth 2 points. First to the target on their own turn wins.</li></ul></details>`;
 
 function boardSvg(s,opts){
   const o=opts||{};const mine=me.pid;const rolled=s.dice?s.dice[0]+s.dice[1]:0;
@@ -1490,9 +1501,7 @@ function turnGuide(s,h){
   if(!ui.guide)return`<p class="small" style="text-align:center;margin:2px 0"><button class="ghost sm" id="guideOn">🧭 Show turn guide</button></p>`;
   const mine=curPid(s)===pid,st=s.step;let steps=[],cur=-1,tip='';const chip=(t,i)=>`<span class="gs ${i===cur?'on':i<cur?'done':''}">${t}</span>`;
   const voy=s.map==='voyages';
-  if(s.phase==='setup'){steps=['Place a hut',voy?'Bridge or canoe next to it':'Bridge next to it'];cur=mine?(s.setup.need==='hut'?0:1):-1;
-    tip=mine?(s.setup.need==='hut'?'Glowing corners are legal spots. Corners touching several numbers, especially 6 and 8, pay out most often.':'Point your route toward your next hut spot or a new island.'):`Waiting for ${esc(nameOf(s,curPid(s)))} to place.`}
-  else if(st==='sbp'){steps=['🔨 Build (no trades or cards)','Done'];cur=mine?0:-1;tip=mine?'Special build: you may build with the cards in hand before the next player rolls.':`${esc(nameOf(s,curPid(s)))} is having a special build.`}
+  if(st==='sbp'){steps=['🔨 Build (no trades or cards)','Done'];cur=mine?0:-1;tip=mine?'Special build: you may build with the cards in hand before the next player rolls.':`${esc(nameOf(s,curPid(s)))} is having a special build.`}
   else{steps=['🎲 Roll','Resolve','🤝 Trade & 🔨 build','End turn'];
     const res={discard:1,storm:1,steal:1,gold:1,pillage:1,cards:1,relocate:1,vote:1,trail:1};cur=!mine?-1:st==='roll'?0:res[st]?1:st==='main'?2:-1;
     if(!mine){const need=(s.discard||{})[pid]?'drop cards to the storm':(s.goldPick||{})[pid]?'pick your treasure':(st==='vote'&&s.vote&&s.vote.bids[pid]==null)?'make your pilgrim offer (or offer nothing)':(st==='trail'&&s.trail&&s.trail.p===pid)?'place the pilgrim':(s.pillage||{})[pid]?'pick a lodge to lose':(s.cardDrop||{})[pid]?'put back a card':(st==='relocate'&&s.relocate&&s.relocate.p===pid)?'move your guardian':'';
@@ -1595,8 +1604,8 @@ function lobby(s){
   ${host&&s.players.some(p=>p.pid===me.pid)?'<button class="ghost" id="sitOut">👀 Sit out and watch the bots</button>':''}
   ${host&&!s.players.some(p=>p.pid===me.pid)?'<p class="small dim">You\'re sitting out and will watch. Computer players take the empty seats. With only computer players you can see every hand and change the bot speed.</p>':''}
   ${s.players.some(p=>p.pid===me.pid)?`<div class="row">${COLORS.map(c=>`<button class="sm" data-color="${c}" style="background:${c};flex:0 0 40px;min-height:36px" ${s.players.some(p=>p.color===c)?'disabled':''} aria-label="Pick colour"></button>`).join('')}</div>`:`<button ${host?'class="ghost"':''} id="joinThis">${host?'Play instead of watching':'Join the game'}</button>`}
-  ${host?`<p class="small dim">🗺️ One big sea: a home island, three islands in sight, and fog hiding more to explore.</p><label>Rules<select id="chiefs"><option value="" ${s.settings.chiefs?'':'selected'}>Classic: totem cards and Storm lord</option><option value="1" ${s.settings.chiefs?'selected':''}>Chieftains: lodge goods, guardians and the kraken</option></select></label><div class="mods"><p class="small dim">Trails &amp; Raiders modules (mix any):</p>${MODS.map(k=>{const M=MODN[k],off=s.settings.chiefs&&MOD_CLASSIC_ONLY.includes(k);return`<label class="mod"><input type="checkbox" data-mod="${k}" ${((s.settings.mods||{})[k]&&!off)?'checked':''} ${off?'disabled':''}><span><b>${M.i} ${M.n}</b><br><span class="small dim">${M.d}${off?' (Classic rules only)':''}</span></span></label>`}).join('')}</div><label>Points to win<select id="target">${TARGETS.map(t=>`<option ${s.settings.target===t?'selected':''}>${t}</option>`).join('')}</select></label>
-  <button id="start">${s.players.length>=SEATS?'Start game':`Start game (${SEATS-s.players.length} computer player${SEATS-s.players.length>1?'s':''} join)`}</button>`:`<p class="dim small">${s.settings.chiefs?'Chieftains rules. ':''}${MODS.filter(k=>(s.settings.mods||{})[k]&&!(s.settings.chiefs&&MOD_CLASSIC_ONLY.includes(k))).map(k=>MODN[k].i+' '+MODN[k].n).join(', ')}${MODS.some(k=>(s.settings.mods||{})[k])?'. ':''}First to ${s.settings.target} points wins. Waiting for the host to start…</p><button class="ghost" id="leave">Leave</button>`}
+  ${host?`<p class="small dim">🗺️ One big sea: a home island, three islands in sight, and fog hiding more to explore.</p><p class="small dim">⚔️ Chieftains rules with every Trails &amp; Raiders module: ${MODS.map(k=>MODN[k].i+' '+MODN[k].n).join(', ')}. Everyone starts from the same beginner spots.</p><label>Points to win<select id="target">${TARGETS.map(t=>`<option ${s.settings.target===t?'selected':''}>${t}</option>`).join('')}</select></label>
+  <button id="start">${s.players.length>=SEATS?'Start game':`Start game (${SEATS-s.players.length} computer player${SEATS-s.players.length>1?'s':''} join)`}</button>`:`<p class="dim small">Chieftains rules with every Trails &amp; Raiders module. First to ${s.settings.target} points wins. Waiting for the host to start…</p><button class="ghost" id="leave">Leave</button>`}
   </div>${hostTools(s)}${rules}`;
 }
 function hostTools(s){
@@ -1747,7 +1756,7 @@ ready=true;
 })();
 setInterval(()=>{if(isHost)render()},5000);
 window.__tb={H,reduce,hostApply,V,E,HEX,get state(){return state},me,addBot,act,botMove,botJob,ui,render,broadcast,produce,
-  kinds,count,vp,RES,COM,LIMIT,TRACKS,guardsOf,lodgesOf,wallsOf,curPid,useMap,hutOk,longest,get geo(){return{V,E,HEX}},stopBots(){botPaused=true;clearTimeout(botT)},STARTER,PIP,MODS,twVP};
+  kinds,count,vp,RES,COM,LIMIT,TRACKS,guardsOf,lodgesOf,wallsOf,curPid,useMap,hutOk,longest,get geo(){return{V,E,HEX}},stopBots(){botPaused=true;clearTimeout(botT)},STARTER,PIP,MODS,twVP,VOY,TW,hexAt,makeVoyages,BEGIN};
 }
 </script>
 </body>
