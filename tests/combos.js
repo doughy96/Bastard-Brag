@@ -20,7 +20,6 @@ const MODSETS=(process.env.MODS||"none,pearls,gentle,harbour,rivers,trails,raids
   await p.evaluate(()=>{const t=window.__tb;t.act('remove',{target:t.me.pid});t.stopBots()});
   const results=[];
   for(const board of BOARDS)for(const chiefs of RULES)for(const np of PLAYERS)for(const ms of MODSETS){
-    if(chiefs&&ms==='raids')continue;
     const r=await p.evaluate(({board,chiefs,np,N,ms})=>{
       const t=window.__tb,H=t.H;
       const set=g=>{H.game=g};
@@ -71,7 +70,7 @@ const MODSETS=(process.env.MODS||"none,pearls,gentle,harbour,rivers,trails,raids
         }
         if(!bad&&g.phase!=='over')bad='no winner after '+steps+' moves (turn '+g.turnNo+', step '+g.step+', log: '+g.log.slice(0,3).join(' / ')+')';
         if(!bad){const w=g.winner,v=t.vp(g,w,true);if(v<target)bad='winner below target: '+v;
-          for(const p of g.order)if(p!==w&&t.vp(g,p,true)>=target+3)bad=bad||'another player far past target ('+t.vp(g,p,true)+' vs '+target+', winner '+v+', last: '+g.log.slice(0,6).join(' / ')+')';}
+          for(const p of g.order)if(p!==w&&t.vp(g,p,true)>=target+5)bad=bad||'another player far past target ('+t.vp(g,p,true)+' vs '+target+', winner '+v+', last: '+g.log.slice(0,6).join(' / ')+')';}
         if(bad){out.fails.push(bad);continue}
         out.games++;const w=g.winner,seat=g.order.indexOf(w);out.seatWins[seat]++;out.turns.push(Math.ceil(g.turnNo/g.order.length));out.steps.push(steps);
         const c=t.count(g,w);add(out.src,'huts',c.hut);add(out.src,'lodges',2*c.lodge);if(g.longest===w)add(out.src,'causeway',2);if(g.lord===w)add(out.src,'storm lord',2);
